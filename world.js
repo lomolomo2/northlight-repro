@@ -14,7 +14,7 @@ export function floeH(x, z) {
   let h = 0.72 + 0.62 * fbm(x * 0.085 + 5, z * 0.085 + 2, 3) + 0.10 * fbm(x * 0.45, z * 0.45, 2);
   const k = smooth(15.5, 9, Math.hypot(x - CABIN.x - 1, z - CABIN.z - 1.5));
   h = lerp(h, CABIN.y, k);
-  return h * (1 - 0.30 * smooth(0.90, 1.0, f));
+  return h * (1 - 0.14 * smooth(0.93, 1.0, f));
 }
 // height someone on foot stands at (deck included)
 export function groundH(x, z) {
@@ -29,16 +29,16 @@ function floeGeometry(skirt) {
   for (let a = 0; a < NA; a++) { if (r() < 0.22) cur = 1 + (r() - 0.5) * 0.07; jag.push(cur + (r() - 0.5) * 0.012); }
   const rings = [];
   for (let i = 0; i <= NR; i++) rings.push({ f: Math.pow(i / NR, 0.8), top: true });
-  if (skirt) rings.push({ f: 1.006, y: 0.06 }, { f: 1.0, y: -0.5 }, { f: 0.9, y: -3.2 });
+  if (skirt) rings.push({ f: 1.003, wall: true }, { f: 1.008, y: 0.05 }, { f: 1.0, y: -0.5 }, { f: 0.9, y: -3.2 });
   const pos = [], col = [], uv = [], idx = [];
   rings.forEach((R, ri) => {
     for (let a = 0; a < NA; a++) {
       const th = a / NA * 6.2832, rad = R.f * floeRadius(th) * lerp(1, jag[a], R.f * R.f);
       const x = Math.cos(th) * rad, z = Math.sin(th) * rad;
-      const y = R.top ? floeH(x, z) + (skirt ? 0 : 0.035) : R.y + (R.y > 0 ? (jag[a] - 1) * 3 : 0);
+      const y = R.top ? floeH(x, z) + (skirt ? 0 : 0.035) : R.wall ? floeH(x, z) - 0.10 : R.y + (R.y > 0 ? (jag[a] - 1) * 3 : 0);
       pos.push(x, y, z); uv.push(x / 52 + 0.5, z / 52 + 0.5);
       if (R.top) { const s = 0.80 + 0.2 * fbm(x * 0.22, z * 0.22, 3); col.push(0.78 * s, 0.84 * s, 1.0 * s); }
-      else if (R.y > 0) col.push(0.22, 0.62, 0.78); else if (R.y > -1) col.push(0.16, 0.62, 0.68); else col.push(0.03, 0.30, 0.34);
+      else if (R.wall) col.push(0.30, 0.78, 0.86); else if (R.y > 0) col.push(0.06, 0.42, 0.56); else if (R.y > -1) col.push(0.05, 0.46, 0.56); else col.push(0.02, 0.26, 0.32);
     }
   });
   for (let ri = 0; ri < rings.length - 1; ri++) for (let a = 0; a < NA; a++) {
@@ -62,7 +62,7 @@ export function makeWorld() {
   // ---------- materials ----------
   const std = (o, ud = {}) => { const m = new THREE.MeshStandardMaterial(o); Object.assign(m.userData, ud); return m; };
   const darkTex = plankTexture([27, 21, 19], 0.5, 8, 3), warmTex = plankTexture([196, 112, 50], 0.3, 6, 9);
-  const deckTex = plankTexture([142, 112, 90], 0.25, 6, 4, 0.42), crateTex = plankTexture([170, 112, 62], 0.3, 4, 12, 0.25);
+  const deckTex = plankTexture([150, 146, 142], 0.16, 6, 4, 0.42), crateTex = plankTexture([170, 112, 62], 0.3, 4, 12, 0.25);
   const M = {
     dark: std({ map: darkTex, roughness: 0.92 }, { tri: 1 / 1.7 }),
     warm: std({ map: warmTex, roughness: 0.7 }, { tri: 1 / 1.5 }),
@@ -93,18 +93,46 @@ export function makeWorld() {
   M.glow.userData.cast = M.lamp.userData.cast = M.win.userData.cast = M.ember.userData.cast = false;
 
   // ---------- floe ----------
+  // in a thaw the floe comes apart along fracture lines: open leads widen between the slabs (the cabin's slab stays whole)
+  const uThaw = { value: 0 };
+  const fracture = (mat, lip) => {
+    mat.onBeforeCompile = sh => {
+      sh.uniforms.uThaw = uThaw;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFP = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vFP; uniform float uThaw;
+        vec2 fh2(vec2 p){ p = vec2(dot(p,vec2(127.1,311.7)), dot(p,vec2(269.5,183.3))); return fract(sin(p)*43758.5453); }
+        float leadDist(vec2 x){ vec2 n = floor(x), f = fract(x), mg, mr; float md = 8.;
+          for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec2 g = vec2(float(i),float(j)); vec2 r = g + fh2(n+g) - f; float d = dot(r,r); if(d<md){ md=d; mr=r; mg=g; } }
+          md = 8.;
+          for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++){ vec2 g = mg + vec2(float(i),float(j)); vec2 r = g + fh2(n+g) - f; if(dot(mr-r,mr-r)>1e-5) md = min(md, dot(0.5*(mr+r), normalize(r-mr))); }
+          return md; }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        if (uThaw > 0.02) {
+          float e = leadDist(vFP.xz/8.5 + vec2(3.1,1.7))*8.5;
+          float keep = smoothstep(8.5, 12.5, length(vFP.xz - vec2(${(CABIN.x + 1).toFixed(2)}, ${(CABIN.z + 1.5).toFixed(2)})));
+          float fr = length(vFP.xz)/${FLOE_R.toFixed(1)};
+          float gap = uThaw*keep*(0.14 + 0.72*fr*fr);
+          if (e < gap) discard;
+          ${lip ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20,0.70,0.82), smoothstep(gap+0.55, gap, e)*step(0.02, gap)*0.85);' : ''}
+        }`);
+    };
+    mat.customProgramCacheKey = () => 'fracture' + lip;
+    return mat;
+  };
   const floeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, bumpMap: noiseTex, bumpScale: 2.2, emissive: 0x0a3540, emissiveIntensity: 0.22 });
   floeMat.bumpMap = noiseTex.clone(); floeMat.bumpMap.repeat.set(9, 9); floeMat.bumpMap.needsUpdate = true;
+  fracture(floeMat, true);
   const floe = new THREE.Mesh(floeGeometry(true), floeMat); floe.receiveShadow = true;
   const floeGroup = new THREE.Group(); group.add(floeGroup); floeGroup.add(floe);
   const cracks = new THREE.Mesh(floeGeometry(false), new THREE.MeshBasicMaterial({ map: crackTexture(), transparent: true, opacity: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-  cracks.material.color.setRGB(0.8, 0.9, 1.0);
+  cracks.material.color.setRGB(0.8, 0.9, 1.0); fracture(cracks.material, false);
   floeGroup.add(cracks);
   const meltGeo = new THREE.CircleGeometry(1, 64).rotateX(-Math.PI / 2);
   { const p = meltGeo.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), k = floeRadius(Math.atan2(z, x)) * 0.8; p.setX(i, x * k); p.setZ(i, z * k); } }
   const melt = new THREE.Mesh(meltGeo,
     new THREE.MeshStandardMaterial({ color: 0x175866, roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0, depthWrite: false, emissive: 0x06262e, emissiveIntensity: 0.6 }));
-  melt.position.y = 0.8; floeGroup.add(melt);
+  melt.position.y = 0.8; floeGroup.add(melt); fracture(melt.material, false);
   // loose slabs hugging the edge
   {
     const b = new Builder(), r = rng(11), ice = std({ color: 0xd4e3f5, roughness: 0.9, bumpMap: noiseTex, bumpScale: 1.5 }, { tri: 0.4, cast: false });
@@ -288,7 +316,10 @@ export function makeWorld() {
   }
   // hanging lantern on the last pole + rope fence
   const lanternPos = poleTop(-17.2, 0.4, 2.3).add(V3(0.45, 0, 0));
-  b.box(M.dark, 0.6, 0.06, 0.06, -16.9, lanternPos.y + 0.45, 0.4); b.box(M.black, 0.2, 0.3, 0.2, lanternPos.x, lanternPos.y, lanternPos.z); b.box(M.glow, 0.13, 0.2, 0.13, lanternPos.x, lanternPos.y, lanternPos.z);
+  b.box(M.dark, 0.6, 0.06, 0.06, -16.9, lanternPos.y + 0.45, 0.4); { const { x: lx, y: ly, z: lz } = lanternPos;   // storm lantern: glass, cage, cap
+    b.cyl(M.glow, 0.10, 0.12, 0.30, lx, ly, lz, 0, 0, 0, 8); b.cyl(M.black, 0.04, 0.17, 0.10, lx, ly + 0.21, lz, 0, 0, 0, 8); b.cyl(M.black, 0.15, 0.13, 0.07, lx, ly - 0.19, lz, 0, 0, 0, 8);
+    for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) b.box(M.black, 0.018, 0.32, 0.018, lx + dx * 0.105, ly, lz + dz * 0.105);
+    b.box(M.black, 0.015, 0.2, 0.015, lx, ly + 0.36, lz); }
   addHalo(lanternPos, [1.0, 0.6, 0.25], 3.2, 0.25);
   const fence = [[-5.5, 13.6], [-9.5, 13.8], [-13.4, 12.0], [-16.4, 8.6], [-18.6, 4.0]];
   fence.forEach(([x, z]) => on(x, z, 0, () => { b.cyl(M.dark, 0.06, 0.07, 1.0, 0, 0.45, 0, 0, 0, 0, 6); b.add(M.snow, snowCap(0.18, 0.07, 0.18, 2, 2, 2), 0, 0.98, 0); }));
@@ -410,7 +441,7 @@ export function makeWorld() {
       spot.intensity = 300 * fl; lant.intensity = 26 * (1 + Math.sin(t * 13.3) * 0.12 + Math.sin(t * 31) * 0.06);
       // thaw: floe sinks a touch, melt pools spread, roof sheds snow, cracks open
       floeGroup.position.y = -0.22 * wx.thaw;
-      melt.material.opacity = Math.min(0.8, wx.thaw * 1.1); melt.position.y = 0.8 + 0.25 * wx.thaw; melt.visible = wx.thaw > 0.01;
+      uThaw.value = wx.thaw; melt.material.opacity = Math.min(0.22, wx.thaw * 0.4); melt.position.y = 0.8 + 0.25 * wx.thaw; melt.visible = wx.thaw > 0.01;
       cracks.material.opacity = Math.min(1, 0.12 + wx.crack * 0.85);
       roofSnow.forEach(s => { if (s.userData.ridge) s.scale.set(1.5 - 0.5 * wx.thaw, 1 - 0.7 * wx.thaw, 1); else s.scale.y = 1 - 0.72 * wx.thaw; });
       M.snow.color.setRGB(lerp(0.86, 0.66, wx.thaw), lerp(0.90, 0.76, wx.thaw), lerp(0.97, 0.86, wx.thaw));

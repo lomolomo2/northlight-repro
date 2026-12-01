@@ -14,6 +14,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #04121a; col
 
 #ui { position: fixed; inset: 0; z-index: 10; pointer-events: none; transition: opacity .5s ease; }
 #ui.hidden { opacity: 0; visibility: hidden; }
+body.quiet #ui { opacity: 0; transition: opacity 1.4s ease; }
+body.quiet #ui > * { pointer-events: none; }
+body.quiet canvas { cursor: none; }
 #ui > * { pointer-events: auto; }
 #mark { position: absolute; left: 20px; top: 16px; font: 400 14px var(--serif); letter-spacing: .2em; color: rgba(230,241,240,.8); display: flex; gap: 9px; align-items: center; pointer-events: none; text-shadow: 0 1px 8px rgba(0,0,0,.5); }
 

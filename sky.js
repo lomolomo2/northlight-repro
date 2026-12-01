@@ -8,7 +8,7 @@ export const floeRadius = th => FLOE_R * (1 + 0.07 * Math.sin(2 * th + 1.3) + 0.
 // shared between sky and sea (same uniform objects)
 export const U = {
   uTime: { value: 0 },
-  uMoonDir: { value: new THREE.Vector3(-0.13, 0.215, -0.95).normalize() },
+  uMoonDir: { value: new THREE.Vector3(-0.13, 0.17, -0.95).normalize() },
   uAurora: { value: 0.7 }, uViolet: { value: 0.2 }, uCloud: { value: 0.3 }, uFog: { value: 0.2 },
   uFogCol: { value: new THREE.Color(0.1, 0.3, 0.3) }, uFogDensity: { value: 0.002 },
   uSkyTop: { value: new THREE.Color(0.012, 0.035, 0.11) }, uSkyHor: { value: new THREE.Color(0.05, 0.27, 0.27) },
@@ -29,8 +29,8 @@ float gnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*f*(f*(f*6.-15.)+10
 float cfbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<5;i++){ s+=a*gnoise(p); p=mat2(1.6,1.2,-1.2,1.6)*p+vec2(17.1,9.2); a*=.5; } return s; }
 float fbm2(vec2 p){ return .6*vnoise(p)+.4*vnoise(p*2.1+vec2(5.2,1.3)); }
 
-// curtains: three wavy bands hung at different heights, each a sharp lower hem fading upward,
-// combed into vertical rays. Defined on (azimuth, elevation) so it is cheap enough to mirror in the sea.
+// curtains: three wavy arcs hung at different heights, each a soft lower hem fading upward into violet,
+// combed into soft vertical rays. Defined on (azimuth, elevation) so it is cheap enough to mirror in the sea.
 vec3 aurora(vec3 d, float q){
   vec3 acc = vec3(0.);
   vec2 az = normalize(d.xz + 1e-5);
@@ -38,30 +38,28 @@ vec3 aurora(vec3 d, float q){
   float boost = clamp(uAurora-0.9, 0., 1.);
   for(int i=0;i<3;i++){
     float fi = float(i);
-    float base = (i==0?0.035:(i==1?0.19:0.44))*(1.+0.25*boost) + 0.028*(1.+fi)*sin(a*(2.+fi) + t*0.035*(1.+fi*0.4) + fi*2.1) + 0.012*sin(a*7. - t*0.05 + fi);
-    float hN = vnoise(az*(2.6+fi) + vec2(t*0.03, fi*7.3));
-    float hgt = (i==0?0.075:(i==1?0.14:0.24))*(0.4+1.1*hN)*(1.+1.2*boost);
+    float base = (i==0?0.085:(i==1?0.23:0.46)) + (0.030+0.02*fi)*sin(a*(2.+fi) + t*0.03*(1.+fi*0.4) + fi*2.1) + 0.015*sin(a*5. - t*0.04 + fi*1.7);
+    float hgt = (i==0?0.055:(i==1?0.075:0.13))*(0.6+0.8*vnoise(az*(2.2+fi) + vec2(t*0.02, fi*7.3)))*(1.+0.8*boost);
     float y = d.y - base;
-    float hem = smoothstep(-0.012-0.01*fi, 0.012, y);
-    float body = hem*exp(-max(y,0.)/hgt);
-    float rays = vnoise(az*(34.+fi*9.) + vec2(fi*13., t*0.11));
-    float fine = vnoise(az*(120.+fi*30.) + vec2(t*0.25, fi*5.));
-    float comb = 0.10 + 1.25*smoothstep(0.18, 0.9, rays) + 0.30*fine*q;
-    float patchy = smoothstep(0.30, 0.66, vnoise(az*(1.5+fi*0.7) + vec2(fi*4.4 - t*0.012, t*0.02)));
-    float w = (i==0?0.9:(i==1?0.55+0.35*boost:0.16+0.6*boost)) * (0.05+0.95*patchy+0.25*boost);
-    float up = clamp(y/(hgt*1.6),0.,1.);
-    float vio = clamp(up*(0.12+uViolet*1.3) + uViolet*uViolet*0.16, 0., 1.)*(0.55+0.45*vnoise(az*3.1+vec2(fi*3.,t*0.02)));
-    vec3 tint = mix(vec3(0.0,1.0,0.36), vec3(0.42,0.10,1.0)*1.6, vio);
-    tint = mix(tint, vec3(0.25,1.0,0.62), hem*exp(-max(y,0.)/(hgt*0.18))*0.3);
-    acc += tint*body*comb*w;
+    float hem = smoothstep(-0.022, 0.016, y);
+    float core = hem*exp(-max(y,0.)/hgt), tall = hem*exp(-max(y,0.)/(hgt*4.5));
+    vec2 rp = az*(10.+fi*4.) + vec2(fi*13., t*0.05);
+    float rays = 0.55*vnoise(rp) + 0.30*vnoise(rp*2.7+3.1) + 0.15*mix(0.5, vnoise(rp*7.3+1.7), q);
+    float comb = smoothstep(0.30, 0.76, rays);
+    float patchy = 0.22 + 0.78*smoothstep(0.28, 0.70, vnoise(az*(1.3+fi*0.6) + vec2(fi*4.4 - t*0.01, t*0.015)));
+    float w = (i==0?1.0:(i==1?0.8+0.2*boost:0.30+0.6*boost));
+    vec3 green = vec3(0.03,1.0,0.36), viol = vec3(0.36,0.12,0.95);
+    acc += (green*core*(0.30+1.15*comb) + mix(green, viol, 0.30+0.70*min(uViolet*1.3,1.))*tall*(0.06+0.30*comb)*(0.5+uViolet)) * patchy * w;
   }
-  return acc*min(uAurora, 0.7+0.2*uAurora)*0.46;
+  acc *= min(uAurora, 0.7+0.2*uAurora)*0.50;
+  return acc/(1.+0.35*max(acc.g-0.6,0.));   // roll off instead of clipping to mint
 }
 // q = 1: full sky (stars, moon disc); q = 0: cheaper version for reflections
 vec3 skyColor(vec3 d, float q, float dither){
   float y = max(d.y,0.);
-  vec3 col = mix(uSkyHor, uSkyTop, pow(y,0.3));
-  col += vec3(0.02,0.40,0.24)*uAurora*exp(-y*11.)*0.07;                 // green air-glow low down
+  vec3 col = mix(uSkyHor, uSkyTop, smoothstep(0.0,0.26,y));
+  col += vec3(0.02,0.40,0.30)*uAurora*exp(-y*13.)*0.26*(1.-uFog);       // green air-glow low down
+  col += vec3(0.22,0.10,0.55)*uAurora*(0.22+uViolet)*smoothstep(0.03,0.40,y)*0.13*(1.-uFog)*(0.55+0.45*vnoise(normalize(d.xz+1e-5)*2.3+vec2(uTime*0.01,3.)));   // violet upper air
   if(q>0.5){
     vec3 s = d*190.; vec3 c = floor(s); vec3 f = fract(s)-.5;
     float hh = fract(sin(dot(c,vec3(12.9898,78.233,37.719)))*43758.5453);
@@ -70,15 +68,15 @@ vec3 skyColor(vec3 d, float q, float dither){
   col += aurora(d, q)*(1.-0.8*uCloud);
   // moon glow + clouds
   float md = max(dot(d,uMoonDir),0.);
-  col += vec3(0.5,0.62,0.7)*(pow(md,40.)*0.12 + pow(md,600.)*0.5);
+  col += vec3(0.5,0.62,0.7)*(pow(md,60.)*0.07 + pow(md,900.)*0.4);
   vec2 cp = d.xz/(d.y+0.22);
   float cl = cfbm(cp*1.1 + vec2(uTime*0.01,0.) + 0.6*vec2(gnoise(cp*0.7), gnoise(cp*0.7+7.3)));
-  cl = smoothstep(0.60-uCloud*0.22, 0.80-uCloud*0.22, cl)*smoothstep(-0.02,0.12,d.y);
-  vec3 ccol = mix(vec3(0.10,0.15,0.19), vec3(0.42,0.50,0.54), 0.25+0.75*pow(md,6.));
+  cl = smoothstep(0.64-uCloud*0.22, 0.80-uCloud*0.22, cl)*smoothstep(-0.02,0.12,d.y);
+  vec3 ccol = mix(vec3(0.13,0.15,0.24), vec3(0.50,0.52,0.60), 0.30+0.70*pow(md,5.)); ccol *= 1.-0.5*uCloud*uCloud;
   col = mix(col, ccol, cl*(0.4+0.55*uCloud));
   if(q>0.5){
     vec3 r = normalize(cross(vec3(0.,1.,0.),uMoonDir)); vec3 u = cross(uMoonDir,r);
-    vec2 m = vec2(dot(d,r),dot(d,u))/0.024;
+    vec2 m = vec2(dot(d,r),dot(d,u))/0.017;
     float disc = ss(1.0,0.93,length(m))*step(0.,dot(d,uMoonDir));
     float cut = ss(1.0,0.9,length(m-vec2(0.52,0.2))/1.02);
     col += vec3(1.25,1.22,1.1)*3.0*disc*(1.-cut)*(1.-0.75*cl)*(1.-0.6*uFog);
@@ -136,7 +134,7 @@ export function makeSea() {
   const uniforms = {
     ...U,
     uWave: { value: 0.45 }, uWind: { value: 0.3 }, uRipple: { value: rippleNormalTexture() },
-    uDeep: { value: new THREE.Color(0.003, 0.008, 0.030) },
+    uDeep: { value: new THREE.Color(0.004, 0.020, 0.030) },
     uLPos: { value: Array.from({ length: NLIGHT }, () => new THREE.Vector3()) },
     uLCol: { value: Array.from({ length: NLIGHT }, () => new THREE.Vector3()) },
     uBoat: { value: new THREE.Vector4() }, // x,z, dirx, dirz
@@ -173,14 +171,17 @@ export function makeSea() {
         dn /= (1. + dist*0.0016);
         vec3 n = normalize(vec3(-g.x - dn.x, 1., -g.y - dn.y));
         vec3 V = normalize(cameraPosition - vW);
-        float nv = max(dot(n,V),0.);
-        float fres = 0.03 + 0.97*pow(1.-nv,5.);
+        // the sky is mirrored off a calmer normal than the glitter, so it lies on the water in broad glossy slicks
+        vec2 dnS = ((r1.xy-.5)*0.55 + (r4.xy-.5)*1.7)*rs/(1. + dist*0.0016);
+        vec3 nS = normalize(vec3(-g.x*1.3 - dnS.x, 1., -g.y*1.3 - dnS.y));
+        float fres = 0.03 + 0.97*pow(1.-max(dot(nS,V),0.), 3.4);
+        vec3 RS = reflect(-V,nS); RS.y = abs(RS.y)*0.5+0.02; RS = normalize(RS);   // squashed: the water mirrors the low, green part of the sky
         vec3 R = reflect(-V,n); R.y = abs(R.y)+0.02; R = normalize(R);
-        vec3 refl = skyColor(R,0.,0.5);
+        vec3 refl = skyColor(RS,0.,0.5);
         float crest = clamp(vW.y*0.35+0.5,0.,1.) * (0.4+0.6*r4.z);
         vec3 body = uDeep + vec3(0.0,0.016,0.034)*crest*(0.5+uWave*0.7) + uSkyHor*0.03;
         float sheen = 0.35 + 1.3*smoothstep(0.32,0.70,r4.z*0.8+r1.z*0.2);   // slicks and ruffled patches
-        vec3 col = mix(body, refl*0.62*sheen, fres);
+        vec3 col = mix(body, refl*(0.50+0.30*sheen), fres);
         // moon glitter
         float ms = max(dot(R,uMoonDir),0.);
         col += vec3(0.75,0.86,0.95)*(pow(ms,900.)*3.6 + pow(ms,140.)*0.42*sheen)*(1.-0.7*uFog)*(1.-0.5*uCloud);
@@ -189,14 +190,14 @@ export function makeSea() {
           vec3 L = uLPos[i]-vW; float d = length(L); L/=d;
           vec3 H = normalize(L+V);
           float s = pow(max(dot(n,H),0.),240.)*1.6 + pow(max(dot(n,H),0.),40.)*0.10;
-          col += uLCol[i]*s*90./(60.+d*d);
+          col += uLCol[i]*s*30./(60.+d*d);
         }
         // the floe: glowing shelf of submerged ice + foam fringe
         float th = atan(p.y,p.x); float fr = length(p)/floeR(th);
         float shelf = ss(1.17,1.0,fr);
-        col = mix(col, vec3(0.03,0.30,0.33)*(0.5+0.5*r1.z), shelf*shelf*0.55);
+        col = mix(col, vec3(0.02,0.24,0.28)*(0.5+0.5*r1.z), shelf*shelf*shelf*0.40);
         float foam = ss(1.03+0.07*uWave,1.0,fr + (r2.z-0.5)*0.05)*smoothstep(0.3,0.75,r3.z+ r2.z*0.5 - 0.15 + uWave*0.25);
-        col = mix(col, vec3(0.50,0.72,0.78), foam*(0.45+0.4*uWave)*step(0.9,fr));
+        col = mix(col, vec3(0.42,0.66,0.72), foam*(0.22+0.5*uWave)*step(0.9,fr));
         // boat wake
         vec2 bd = uBoat.zw; vec2 rel = p - uBoat.xy; float along = -dot(rel,bd); float side = dot(rel,vec2(-bd.y,bd.x));
         float wk = 0.7*smoothstep(-6.,2.,along)*exp(-max(along,0.)*0.075)*ss(2.2+along*0.16,0.4+along*0.05,abs(side));

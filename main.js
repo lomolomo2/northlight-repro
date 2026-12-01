@@ -55,8 +55,8 @@ const hemi = new THREE.HemisphereLight(0x5f9fb0, 0x0a2830, 1.0); scene.add(hemi)
 
 // ---------- weather ----------
 const WX = {
-  calm:     { label: 'Calm',         snow: 0.03, wind: 0.08, wave: 0.22, fog: 0.08, aurora: 0.85, violet: 0.35, cloud: 0.15, spray: 0,    crack: 0.1,  temp: -18 },
-  snow:     { label: 'Light snow',   snow: 0.30, wind: 0.28, wave: 0.42, fog: 0.20, aurora: 0.75, violet: 0.15, cloud: 0.35, spray: 0,    crack: 0.1,  temp: -12 },
+  calm:     { label: 'Calm',         snow: 0.03, wind: 0.08, wave: 0.22, fog: 0.06, aurora: 0.90, violet: 0.45, cloud: 0.03, spray: 0,    crack: 0.1,  temp: -18 },
+  snow:     { label: 'Light snow',   snow: 0.30, wind: 0.28, wave: 0.42, fog: 0.14, aurora: 0.78, violet: 0.30, cloud: 0.32, spray: 0,    crack: 0.1,  temp: -12 },
   storm:    { label: 'Sea storm',    snow: 0.50, wind: 0.80, wave: 1.00, fog: 0.62, aurora: 0.12, violet: 0.1,  cloud: 0.9,  spray: 1,    crack: 0.9,  temp: -8 },
   blizzard: { label: 'Blizzard',     snow: 1.00, wind: 1.00, wave: 0.80, fog: 1.00, aurora: 0.06, violet: 0.1,  cloud: 1.0,  spray: 0.55, crack: 0.3,  temp: -26 },
   thaw:     { label: 'Thaw',         snow: 0.06, wind: 0.22, wave: 0.40, fog: 0.15, aurora: 0.65, violet: 0.3,  cloud: 0.3,  spray: 0,    crack: 1.0,  temp: 3 },
@@ -81,10 +81,10 @@ function applyWeather(dt) {
   for (const f of FIELDS) wx[f] += (tgt[f] - wx[f]) * k;
   U.uAurora.value = wx.aurora; U.uViolet.value = wx.violet; U.uCloud.value = wx.cloud; U.uFog.value = wx.fog;
   const au = Math.min(wx.aurora, 1.3);
-  U.uSkyHor.value.setRGB(lerp(0.006, 0.06, wx.fog), lerp(0.040, 0.10, wx.fog) + au * 0.016, lerp(0.075, 0.115, wx.fog));
+  U.uSkyHor.value.setRGB(lerp(0.012, 0.06, wx.fog), lerp(0.060, 0.10, wx.fog) + au * 0.05 * (1 - wx.fog), lerp(0.12, 0.115, wx.fog) + au * 0.03 * (1 - wx.fog));
   const fc = wx.fog * wx.cloud;
-  U.uSkyTop.value.setRGB(lerp(0.007, 0.03, fc) + wx.violet * au * 0.012, lerp(0.010, 0.045, fc), lerp(0.062, 0.06, fc));
-  U.uFogCol.value.setRGB(lerp(0.006, 0.085, wx.fog), lerp(0.042, 0.125, wx.fog) + au * 0.024 * (1 - wx.fog), lerp(0.072, 0.14, wx.fog) + au * 0.008);
+  U.uSkyTop.value.setRGB(lerp(0.036, 0.03, fc) + wx.violet * au * 0.05, lerp(0.034, 0.045, fc), lerp(0.16, 0.06, fc) + wx.violet * au * 0.06);
+  U.uFogCol.value.setRGB(lerp(0.010, 0.085, wx.fog) + au * 0.02 * (1 - wx.fog), lerp(0.060, 0.125, wx.fog) + au * 0.10 * (1 - wx.fog), lerp(0.090, 0.14, wx.fog) + au * 0.06 * (1 - wx.fog));
   const dens = 0.0010 + Math.pow(wx.fog, 1.6) * 0.011;
   U.uFogDensity.value = dens; scene.fog.density = dens * (0.55 + 0.45 * wx.fog); scene.fog.color.copy(U.uFogCol.value);
   sea.material.uniforms.uWave.value = wx.wave; sea.material.uniforms.uWind.value = wx.wind; seaState.wave = wx.wave;
@@ -94,10 +94,10 @@ function applyWeather(dt) {
 
 // ---------- cameras ----------
 const portrait = () => innerWidth < innerHeight * 0.8;
-const HOME_T = V3(-1.8, 6.1, -2.5); let HOME_D = 37;
+const HOME_T = V3(-1.2, 4.7, -1.5); let HOME_D = 40;
 function orbitPose(phi, D, out) {
-  HOME_D = portrait() ? 46 : 37;
-  out.pos.set(HOME_T.x + Math.sin(phi) * D, (portrait() ? 12.5 : 11.6) + (D - HOME_D) * 0.36, HOME_T.z + Math.cos(phi) * D);
+  HOME_D = portrait() ? 46 : 40;
+  out.pos.set(HOME_T.x + Math.sin(phi) * D, (portrait() ? 12.5 : 9.6) + (D - HOME_D) * 0.36, HOME_T.z + Math.cos(phi) * D);
   out.look.set(HOME_T.x, HOME_T.y - (D - HOME_D) * 0.03, HOME_T.z);
 }
 const free = { pos: V3(0, 20, 60), yaw: 0, pitch: -0.2, vel: V3() };
@@ -108,6 +108,28 @@ const keys = new Set();
 const tmpPose = { pos: V3(), look: V3() }, P = V3(), Q = new THREE.Quaternion(), fwd = V3(), right = V3(), mLook = new THREE.Matrix4(), UP = V3(0, 1, 0);
 const camFollow = { gull: V3(), boat: V3(), init: false };
 const tour = new THREE.CatmullRomCurve3([V3(-24, 6, 27), V3(-42, 9, 4), V3(-26, 11, -30), V3(8, 16, -40), V3(36, 9, -20), V3(38, 5, 12), V3(16, 3.6, 27), V3(-4, 11, 38)], true, 'centripetal');
+// ---------- idle cinema: left alone for a while, the camera cuts between a handful of composed shots, then comes home ----------
+const CINE_START = 28, CINE_HOME = 14, ARCH = { x: -125, z: 48, nx: Math.sin(1.15), nz: Math.cos(1.15) };
+const lampP = world.waterLights[1], side = V3();
+const SHOTS = [
+  [14, (u, o) => { const e = u * u * (3 - 2 * u), a = -0.85 * e, D = 46 - 16 * e; o.pos.set(HOME_T.x + Math.sin(a) * D, 18 - 9 * e, HOME_T.z + Math.cos(a) * D); o.look.set(HOME_T.x, 4.2, HOME_T.z); }],        // round to the glazed gable
+  [8, (u, o) => { const a = 2.5 + 0.12 * u; o.pos.set(Math.sin(a) * 58, 1.7, Math.cos(a) * 58); o.look.set(-2, 5.5, -3); }],                                              // low over the water
+  [12, (u, o) => { o.pos.set(lampP.x - 3.4 + 1.6 * u, lampP.y + 0.5 - 0.5 * u, lampP.z + 3.6 + 1.2 * u); o.look.copy(fromCabin(0, 2.4, 2)).lerp(lampP, 0.55); }],          // the lantern post
+  [7, (u, o) => { o.pos.copy(fromCabin(8.6 - 1.6 * u, 0.9, 12.5 - u)); o.look.copy(fromCabin(0.6, 2.9, 1)); }],                                                           // up at the cabin from the ice
+  [16, (u, o) => { const s = boat.st; side.set(-s.dir.z, 0, s.dir.x); o.pos.copy(s.pos).addScaledVector(side, -13 + 5 * u).addScaledVector(s.dir, 9 - 15 * u); o.pos.y = 3.6 + 1.4 * u; o.look.copy(s.pos).addScaledVector(s.dir, 1.5); o.look.y += 2.2; }], // alongside the boat
+  [7, (u, o) => { const d = -44 + 40 * u; o.pos.set(ARCH.x + ARCH.nx * d, 8.2, ARCH.z + ARCH.nz * d); o.look.set(ARCH.x + ARCH.nx * (d + 30), 8.6, ARCH.z + ARCH.nz * (d + 30)); }], // through the arch
+  [12, (u, o) => { const g = gulls.gulls[0]; fwd.set(g.dir.x, 0, g.dir.z).normalize(); o.pos.copy(g.pos).addScaledVector(fwd, -5.5); o.pos.y += 2.2; o.look.copy(g.pos).addScaledVector(fwd, 7); o.look.y -= 1.6; }], // behind a gull
+  [12, (u, o) => { const a = 0.6 + 0.35 * u; o.pos.set(Math.sin(a) * 5, 64 - 6 * u, Math.cos(a) * 5 + 1); o.look.set(0, 0, 0); }],                                         // straight down
+];
+const CINE_LEN = SHOTS.reduce((s, x) => s + x[0], 0) + CINE_HOME;
+let cineShot = -1;
+function cinePose(o) { // true while a composed shot is on screen
+  if (idleT < CINE_START) { cineShot = -1; return false; }
+  let tc = (idleT - CINE_START) % CINE_LEN;
+  for (let i = 0; i < SHOTS.length; i++) { if (tc < SHOTS[i][0]) { cineShot = i; SHOTS[i][1](tc / SHOTS[i][0], o); return true; } tc -= SHOTS[i][0]; }
+  cineShot = -1; return false;
+}
+
 const MODE_LABEL = { free: 'Free flight', tour: 'Guided tour', walk: 'Walk the ice', gull: 'Ride a gull', boat: 'Follow boat' };
 
 const setYawPitch = (st, dir) => { st.yaw = Math.atan2(-dir.x, -dir.z); st.pitch = Math.asin(clamp(dir.y, -1, 1)); };
@@ -164,9 +186,12 @@ function updateCamera(t, dt) {
     } else if (idle) {
       // intro glide in from afar, then a slow breathing drift
       introT += dt; idleT += dt;
-      const D = lerp(portrait() ? 80 : 106, HOME_D, smooth(0, portrait() ? 8 : 18, introT)) + 4 * Math.sin(idleT * 0.041) * smooth(18, 40, introT);
-      const phi = (0.42 * Math.sin(idleT * 0.045) + 0.2 * Math.sin(idleT * 0.021)) * smooth(18, 45, introT);
-      orbitPose(phi, D, tmpPose); free.pos.copy(tmpPose.pos); fwd.subVectors(tmpPose.look, tmpPose.pos).normalize(); setYawPitch(free, fwd);
+      if (!cinePose(tmpPose)) {
+        const D = lerp(portrait() ? 80 : 106, HOME_D, smooth(0, portrait() ? 8 : 12, introT)) + 3 * Math.sin(idleT * 0.041) * smooth(18, 40, introT);
+        const phi = 0.10 * Math.sin(idleT * 0.11) * smooth(10, 26, introT);
+        orbitPose(phi, D, tmpPose);
+      }
+      free.pos.copy(tmpPose.pos); fwd.subVectors(tmpPose.look, tmpPose.pos).normalize(); setYawPitch(free, fwd);
     } else {
       quatFromYP(free.yaw, free.pitch, Q); fwd.set(0, 0, -1).applyQuaternion(Q); right.set(1, 0, 0).applyQuaternion(Q);
       const acc = 16 * sp;
@@ -241,7 +266,7 @@ const push = amt => { // forward/back
   else if (mode === 'walk') { quatFromYP(walk.yaw, 0, Q); fwd.set(0, 0, -1).applyQuaternion(Q); walk.goal = walk.pos.clone().addScaledVector(fwd, clamp(amt * 0.25, -3, 3)); }
 };
 canvas.addEventListener('pointerdown', e => {
-  canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.classList.add('drag'); closePanels();
+  canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.classList.add('drag'); closePanels(); userTook();
   if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
   if (e.pointerType === 'touch' && pointers.size === 1) { const now = performance.now(); if (now - lastTap < 320) dbl(e); lastTap = now; }
 });
@@ -282,6 +307,11 @@ const panels = [['modePanel', 'modeBtn'], ['wxPanel', 'wxBtn'], ['helpPanel', 'h
 function closePanels() { for (const [p, b] of panels) { $(p).hidden = true; $(b).setAttribute('aria-expanded', 'false'); } }
 function togglePanel(p, b) { const open = $(p).hidden; closePanels(); if (open) { $(p).hidden = false; $(b).setAttribute('aria-expanded', 'true'); } }
 for (const [p, b] of panels) $(b).addEventListener('click', () => togglePanel(p, b));
+// the interface fades out when nothing is touched for a while and returns on any movement
+let uiTimer = 0;
+function wakeUI() { document.body.classList.remove('quiet'); clearTimeout(uiTimer); uiTimer = setTimeout(() => { if (panels.every(([p]) => $(p).hidden)) document.body.classList.add('quiet'); else wakeUI(); }, 11000); }
+for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, wakeUI, { passive: true, capture: true });
+wakeUI();
 function toggleUI() { const hid = $('ui').classList.toggle('hidden'); $('showBtn').hidden = !hid; closePanels(); }
 // Sound wakes on the visitor's first tap, click or key press (browsers refuse it earlier); the speaker button and M mute it.
 let muted = false;

@@ -37,7 +37,7 @@ function jagged(peaks, size, seed) {
     const ridge = 1 - Math.abs(vnoise(x * 0.17 + seed, z * 0.17) * 2 - 1), fine = 1 - Math.abs(vnoise(x * 0.5, z * 0.5 + seed) * 2 - 1), ledge = 1 - Math.abs(vnoise(x * 1.1 + seed, z * 1.1) * 2 - 1);
     for (const [px, pz, ph, pw] of peaks) {
       const d = Math.hypot(wx - px, wz - pz) / pw;
-      h = Math.max(h, ph * Math.pow(Math.max(0, 1 - d), 1.25) * (0.55 + 0.5 * ridge + 0.20 * fine + 0.10 * ledge) + (d < 1.25 ? 1.6 * (1.25 - d) * fine : 0) - (d > 1.2 ? 4 : 0));
+      h = Math.max(h, ph * 0.74 * Math.pow(Math.max(0, 1 - d), 0.95) * (0.50 + 0.5 * ridge + 0.28 * fine + 0.16 * ledge) + (d < 1.25 ? 2.2 * (1.25 - d) * fine : 0) - (d > 1.2 ? 4 : 0));
     }
     return h;
   }, seed);
@@ -68,14 +68,34 @@ export function makeIcebergs() {
   put(jagged([[-5, 0, 11, 7], [5, 1, 14, 7.5]], 15, 11), -72, -22, 0.3);
   put(jagged([[0, 0, 22, 14], [9, 6, 12, 9]], 22, 13), 150, -30, 1.0);
   put(arch(17, 4.2, 4), -125, 48, 1.15);
-  put(jagged([[0, 0, 8, 9], [20, 2, 7, 8], [-19, -2, 9, 9]], 30, 17), -125, 48, 1.15 + Math.PI / 2 * 0 , 1);
+  put(jagged([[0, 0, 3.5, 9], [20, 2, 9, 8], [-19, -2, 11, 9]], 30, 17), -125, 48, 1.15 + Math.PI / 2 * 0 , 1);
   put(jagged([[0, 0, 24, 15], [-12, 5, 14, 10]], 24, 19), 70, 150, 2.0);
   put(tabular(26, 13, 9, 9), -70, 170, 0.7);
   put(jagged([[0, 0, 30, 17], [14, 4, 16, 11]], 28, 23), -210, -120, 0.5);
   put(jagged([[0, 0, 20, 12], [-9, -5, 13, 9]], 20, 29), 190, 110, 0.5);
   put(tabular(40, 18, 14, 31), 230, -210, -0.4);
   const bump = noiseTexture(256, 0.09);
-  const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.05, emissive: 0x0b3350, emissiveIntensity: 0.28, bumpMap: bump, bumpScale: 5 }));
+  const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05, emissive: 0x0b3a50, emissiveIntensity: 0.30, bumpMap: bump, bumpScale: 5 }));
+  // craggy, rimed ice: world-space detail over the vertex colours, and half-faceted normals so the faces catch the light like broken ice
+  mesh.material.onBeforeCompile = sh => {
+    sh.uniforms.uDet = { value: bump };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = position; vWN = normal;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vWP; varying vec3 vWN; uniform sampler2D uDet;
+      float tri(vec3 p, vec3 n){ vec3 w = pow(abs(n), vec3(4.)); w /= (w.x+w.y+w.z); return texture2D(uDet,p.yz).r*w.x + texture2D(uDet,p.xz).r*w.y + texture2D(uDet,p.xy).r*w.z; }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { vec3 wn = normalize(vWN);
+        float a = tri(vWP*0.021, wn), b = tri(vWP*0.071+3.7, wn), c = tri(vWP*0.23+1.3, wn);
+        float crag = a*0.45 + b*0.35 + c*0.20, ridged = 1.-abs(b*2.-1.);
+        float isSnow = smoothstep(0.40, 0.75, diffuseColor.r);
+        float lift = smoothstep(0., 7., vWP.y);
+        vec3 ice = mix(vec3(0.012,0.12,0.20), vec3(0.13,0.46,0.58), smoothstep(0.30,0.72,crag)*(0.45+0.55*lift));
+        ice = mix(ice, vec3(0.52,0.80,0.88), smoothstep(0.60,0.82, ridged*0.55 + c*0.55)*0.55);       // rime veins
+        float sn = clamp(isSnow*1.15 + smoothstep(0.50,0.68, wn.y*0.55 + crag*0.85 - 0.08)*lift - (1.-c)*0.30, 0., 1.);
+        diffuseColor.rgb = mix(ice, vec3(0.84,0.91,1.0)*(0.80+0.20*c), sn); }`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      { vec3 fN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(mix(normal, fN, 0.55)); }`);
+  };
   return mesh;
 }
 
@@ -239,11 +259,11 @@ export function makeGulls(n = 9) {
       const wi = new THREE.Mesh(inner, wingMat), el = new THREE.Group(); el.position.x = 0.5; el.add(new THREE.Mesh(outer, wingMat));
       sh.add(wi, el); g.add(sh); wings.push([sh, el, s]);
     }
-    g.scale.setScalar(1.7);
+    g.scale.setScalar(2.5);
     const ride = i === 0;
     gulls.push({
       g, wings, cx: ride ? 6 : (r() - 0.5) * 50, cz: ride ? 8 : (r() - 0.5) * 50, rx: ride ? 95 : 16 + r() * 45, rz: ride ? 62 : 14 + r() * 40,
-      h: ride ? 15 : 7 + r() * 16, sp: (ride ? 0.085 : 0.12 + r() * 0.12) * (r() > 0.5 || ride ? 1 : -1), a: ride ? 1.9 : r() * 6.283, ph: r() * 10, pos: V3(), dir: V3(0, 0, 1),
+      h: ride ? 15 : 6 + r() * 13, sp: (ride ? 0.085 : 0.12 + r() * 0.12) * (r() > 0.5 || ride ? 1 : -1), a: ride ? 1.9 : r() * 6.283, ph: r() * 10, pos: V3(), dir: V3(0, 0, 1),
     });
     group.add(g);
   }
