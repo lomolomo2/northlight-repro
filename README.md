@@ -2,6 +2,8 @@
 
 Live: **https://lomolomo2.github.io/northlight-repro/**
 
+Demo video (5 min walkthrough of the controls, weather and camera modes): **https://youtu.be/ZBTYOQZeXA8**
+
 A browser recreation of [northlight-thawhouse.vercel.app](https://northlight-thawhouse.vercel.app/): a small timber cabin on a drifting ice floe in the Arctic sea, under the aurora. Written from scratch by Claude in plain JavaScript and [three.js](https://threejs.org/) 0.170 (loaded from jsDelivr), with no build step and no assets — every model, texture, sound and shader is generated in code.
 
 ![Home view](docs/home.png)
