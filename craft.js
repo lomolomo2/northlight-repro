@@ -1,49 +1,49 @@
 // Northlight — icebergs, drifting ice, the boat, gulls and buoys.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Builder, snowCap, textTexture, fbm, vnoise, smooth, lerp, rng } from './util.js';
+import { Builder, snowCap, textTexture, noiseTexture, fbm, vnoise, smooth, lerp, rng } from './util.js';
 import { waveHeight, floeRadius } from './sky.js';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // ---------- icebergs ----------
-function colorize(geo, seed) {
-  const g = geo.index ? geo.toNonIndexed() : geo; g.computeVertexNormals();
-  const p = g.attributes.position, n = g.attributes.normal, c = new Float32Array(p.count * 3), r = rng(seed);
-  for (let i = 0; i < p.count; i += 3) {
-    const ny = n.getY(i), y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3, x = p.getX(i), z = p.getZ(i);
-    const k = r(), snow = ny > 0.5 + (vnoise(x * 0.3, z * 0.3) - 0.5) * 0.45 && y > 0.8;
-    let cr, cg, cb;
-    if (snow) { const s = 0.82 + k * 0.18; cr = 0.78 * s; cg = 0.88 * s; cb = 1.0 * s; }
-    else { const s = 0.5 + k * 0.75, d = smooth(0, 6, y) * (0.6 + 0.4 * ny); cr = lerp(0.04, 0.22, d) * s; cg = lerp(0.24, 0.46, d) * s; cb = lerp(0.36, 0.66, d) * s; }
-    for (let j = 0; j < 3; j++) { c[(i + j) * 3] = cr; c[(i + j) * 3 + 1] = cg; c[(i + j) * 3 + 2] = cb; }
+// smooth-shaded ice: snow settles on the flatter tops, the flanks grade from deep teal at the waterline to pale blue
+function colorize(g, seed) {
+  g.computeVertexNormals();
+  const p = g.attributes.position, n = g.attributes.normal, c = new Float32Array(p.count * 3), uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ny = n.getY(i);
+    const snow = smooth(0.34, 0.58, ny + (fbm(x * 0.33 + seed, z * 0.33, 3) - 0.5) * 0.7 + (fbm(x * 1.3, z * 1.3 + seed, 2) - 0.5) * 0.25) * smooth(0.4, 2.2, y);
+    const streak = 0.72 + 0.56 * fbm(x * 0.5 + y * 0.9, z * 0.5 + seed, 3), d = smooth(0, 9, y) * (0.55 + 0.45 * Math.max(ny, 0));
+    const s = 0.86 + 0.14 * vnoise(x * 0.8, z * 0.8 + seed);
+    c[i * 3] = lerp(lerp(0.025, 0.13, d) * streak, 0.80 * s, snow); c[i * 3 + 1] = lerp(lerp(0.15, 0.33, d) * streak, 0.88 * s, snow); c[i * 3 + 2] = lerp(lerp(0.26, 0.52, d) * streak, 1.0 * s, snow);
+    uv[i * 2] = x * 0.045 + y * 0.03; uv[i * 2 + 1] = z * 0.045 + y * 0.03;
   }
-  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  g.deleteAttribute('uv');
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return g;
 }
 function heightBerg(size, N, hf, seed) {
   const g = new THREE.PlaneGeometry(size * 2, size * 2, N, N).rotateX(-Math.PI / 2), p = g.attributes.position, r = rng(seed), cell = size * 2 / N;
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i) + (r() - 0.5) * cell * 0.7, z = p.getZ(i) + (r() - 0.5) * cell * 0.7;
+    const x = p.getX(i) + (r() - 0.5) * cell * 0.35, z = p.getZ(i) + (r() - 0.5) * cell * 0.35;
     p.setXYZ(i, x, hf(x, z), z);
   }
   return colorize(g, seed);
 }
 function jagged(peaks, size, seed) {
-  return heightBerg(size, 46, (x, z) => {
+  return heightBerg(size, 64, (x, z) => {
     let h = -4;
     const wx = x + (fbm(x * 0.09 + seed, z * 0.09, 3) - 0.5) * 9, wz = z + (fbm(x * 0.09, z * 0.09 + seed, 3) - 0.5) * 9;
-    const ridge = 1 - Math.abs(vnoise(x * 0.17 + seed, z * 0.17) * 2 - 1), fine = 1 - Math.abs(vnoise(x * 0.5, z * 0.5 + seed) * 2 - 1);
+    const ridge = 1 - Math.abs(vnoise(x * 0.17 + seed, z * 0.17) * 2 - 1), fine = 1 - Math.abs(vnoise(x * 0.5, z * 0.5 + seed) * 2 - 1), ledge = 1 - Math.abs(vnoise(x * 1.1 + seed, z * 1.1) * 2 - 1);
     for (const [px, pz, ph, pw] of peaks) {
       const d = Math.hypot(wx - px, wz - pz) / pw;
-      h = Math.max(h, ph * Math.pow(Math.max(0, 1 - d), 1.25) * (0.55 + 0.5 * ridge + 0.16 * fine) + (d < 1.25 ? 1.6 * (1.25 - d) * fine : 0) - (d > 1.2 ? 4 : 0));
+      h = Math.max(h, ph * Math.pow(Math.max(0, 1 - d), 1.25) * (0.55 + 0.5 * ridge + 0.20 * fine + 0.10 * ledge) + (d < 1.25 ? 1.6 * (1.25 - d) * fine : 0) - (d > 1.2 ? 4 : 0));
     }
     return h;
   }, seed);
 }
 function tabular(a, bz, H, seed) {
-  return heightBerg(Math.max(a, bz) * 1.15, 48, (x, z) => {
+  return heightBerg(Math.max(a, bz) * 1.15, 64, (x, z) => {
     const e = Math.pow(Math.abs(x / a), 4) + Math.pow(Math.abs(z / bz), 4) + (fbm(x * 0.07 + seed, z * 0.07, 3) - 0.5) * 0.9;
     const k = smooth(1.05, 0.72, e);
     const st = Math.floor(k * 4 + vnoise(x * 0.2, z * 0.2) * 0.8) / 4;
@@ -52,7 +52,7 @@ function tabular(a, bz, H, seed) {
 }
 function arch(R, tube, seed) {
   const pts = []; for (let i = 0; i <= 10; i++) { const a = Math.PI * (i / 10) * 1.06 - 0.09; pts.push(V3(Math.cos(a) * R, Math.sin(a) * R * 1.12 - 1.5, (vnoise(i * 0.7, seed) - 0.5) * 4)); }
-  const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 22, tube, 7, false), p = g.attributes.position, r = rng(seed);
+  const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 44, tube, 12, false), p = g.attributes.position, r = rng(seed);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + (fbm(x * 0.25 + seed, y * 0.25 + z * 0.2, 3) - 0.45) * 0.9;
     const cx = x * 0, t = Math.atan2(y + 1.5, x), bx = Math.cos(t) * R, by = Math.sin(t) * R * 1.12 - 1.5, fat = 1 + 0.9 * Math.pow(Math.abs(Math.cos(t)), 3);
@@ -74,7 +74,8 @@ export function makeIcebergs() {
   put(jagged([[0, 0, 30, 17], [14, 4, 16, 11]], 28, 23), -210, -120, 0.5);
   put(jagged([[0, 0, 20, 12], [-9, -5, 13, 9]], 20, 29), 190, 110, 0.5);
   put(tabular(40, 18, 14, 31), 230, -210, -0.4);
-  const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.55, metalness: 0.05, emissive: 0x0b3350, emissiveIntensity: 0.3 }));
+  const bump = noiseTexture(256, 0.09);
+  const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.05, emissive: 0x0b3350, emissiveIntensity: 0.28, bumpMap: bump, bumpScale: 5 }));
   return mesh;
 }
 
@@ -205,28 +206,37 @@ export function makeBoat(addHalo) {
 // ---------- gulls ----------
 export function makeGulls(n = 9) {
   const group = new THREE.Group(), r = rng(31);
-  const white = new THREE.MeshStandardMaterial({ color: 0xe8ecef, roughness: 0.8, emissive: 0x556677, emissiveIntensity: 0.35 });
-  const wingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, emissive: 0x445566, emissiveIntensity: 0.3 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xe8ecef, roughness: 0.8, emissive: 0x556677, emissiveIntensity: 0.22 });
+  const wingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, emissive: 0x445566, emissiveIntensity: 0.12 });
+  const mantle = new THREE.MeshStandardMaterial({ color: 0x66707e, roughness: 0.85, emissive: 0x39424d, emissiveIntensity: 0.3 });
   const bb = new Builder();
-  bb.sph(white, 1, 0, 0, 0, 0.11, 0.1, 0.33, 10); bb.sph(white, 0.085, 0, 0.05, 0.32, 1, 1, 1, 8);
-  bb.add(new THREE.MeshStandardMaterial({ color: 0xe0a020 }), new THREE.ConeGeometry(0.025, 0.12, 5).rotateX(Math.PI / 2), 0, 0.04, 0.44);
-  bb.add(white, new THREE.ConeGeometry(0.1, 0.3, 4).rotateX(-Math.PI / 2), 0, 0, -0.4, 0, 0, 0, 1, 0.25, 1);
+  bb.sph(white, 1, 0, 0, 0, 0.15, 0.135, 0.36, 12); bb.sph(mantle, 1, 0, 0.035, -0.06, 0.14, 0.115, 0.30, 12);   // body + grey back
+  bb.sph(white, 1, 0, 0.045, 0.30, 0.095, 0.09, 0.14, 10); bb.sph(white, 0.092, 0, 0.075, 0.40, 1, 1, 1, 10);       // neck + head
+  bb.add(new THREE.MeshStandardMaterial({ color: 0xe0a020, roughness: 0.6 }), new THREE.ConeGeometry(0.03, 0.15, 6).rotateX(Math.PI / 2), 0, 0.06, 0.54);
+  for (const s of [-1, 1]) bb.sph(new THREE.MeshStandardMaterial({ color: 0x101214, roughness: 0.3 }), 0.014, s * 0.065, 0.1, 0.45, 1, 1, 1, 6);
+  { // tail fan
+    const g = new THREE.BufferGeometry(), v = [0, 0.02, -0.26]; for (let i = 0; i <= 6; i++) { const a = (i / 6 - 0.5) * 1.1; v.push(Math.sin(a) * 0.3, 0.0, -0.3 - Math.cos(a) * 0.27); }
+    const ix = []; for (let i = 1; i <= 6; i++) ix.push(0, i + 1, i, 0, i, i + 1);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix); g.computeVertexNormals(); bb.add(white, g);
+  }
   const tmpG = new THREE.Group(); const bodyMeshes = bb.build(tmpG);
-  const wing = (x0, x1, c0, c1, tip) => {
-    const g = new THREE.BufferGeometry();
-    const v = [x0, 0, 0.14, x1, 0, tip ? 0.0 : 0.12, x1, 0, tip ? -0.06 : -0.12, x0, 0, 0.14, x1, 0, tip ? -0.06 : -0.12, x0, 0, -0.16];
-    const c = []; for (let i = 0; i < 6; i++) { const far = v[i * 3] === x1; c.push(...(far ? c1 : c0)); }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g;
+  // cambered wing panels: rows of (leading, crown, trailing) points from root to tip, both faces
+  const wing = (rows) => {
+    const v = [], c = [], ix = [];
+    rows.forEach(([x, lead, trail, col, y = 0]) => { v.push(x, y, lead, x, y + 0.035 * (lead - trail) / 0.3, lead - (lead - trail) * 0.3, x, y - 0.012, trail); c.push(...col, ...col, ...(col[3] || col).slice(0, 3)); });
+    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < 2; j++) { const a = i * 3 + j, b2 = a + 3; ix.push(a, b2, a + 1, a + 1, b2, b2 + 1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c.filter(n => typeof n === 'number'), 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
   };
-  const grey = [0.62, 0.66, 0.70], wh = [0.9, 0.92, 0.94], blk = [0.08, 0.08, 0.1];
-  const inner = wing(0, 0.48, wh, grey, false), outer = wing(0, 0.52, grey, blk, true);
+  const grey = [0.33, 0.37, 0.46], pale = [0.58, 0.62, 0.70], blk = [0.035, 0.035, 0.05], wtip = [0.9, 0.92, 0.95];
+  const inner = wing([[0, 0.19, -0.24, pale], [0.25, 0.21, -0.24, grey], [0.5, 0.19, -0.2, grey]]);
+  const outer = wing([[0, 0.19, -0.2, grey], [0.25, 0.15, -0.2, grey], [0.5, 0.07, -0.21, blk], [0.68, -0.04, -0.22, blk], [0.75, -0.14, -0.2, wtip]]);
   const gulls = [];
   for (let i = 0; i < n; i++) {
     const g = new THREE.Group(); bodyMeshes.forEach(m => g.add(new THREE.Mesh(m.geometry, m.material)));
     const wings = [];
     for (const s of [-1, 1]) {
-      const sh = new THREE.Group(); sh.position.set(s * 0.08, 0.04, 0.05); sh.scale.x = s;
-      const wi = new THREE.Mesh(inner, wingMat), el = new THREE.Group(); el.position.x = 0.48; el.add(new THREE.Mesh(outer, wingMat));
+      const sh = new THREE.Group(); sh.position.set(s * 0.1, 0.07, 0.06); sh.scale.x = s;
+      const wi = new THREE.Mesh(inner, wingMat), el = new THREE.Group(); el.position.x = 0.5; el.add(new THREE.Mesh(outer, wingMat));
       sh.add(wi, el); g.add(sh); wings.push([sh, el, s]);
     }
     g.scale.setScalar(1.7);
@@ -245,10 +255,10 @@ export function makeGulls(n = 9) {
         const x = u.cx + Math.cos(u.a) * u.rx, z = u.cz + Math.sin(u.a) * u.rz, y = u.h + Math.sin(u.a * 2 + u.ph) * 2.5 + Math.sin(t * 0.7 + u.ph) * 0.5;
         const sg = Math.sign(u.sp); fwd.set(-Math.sin(u.a) * u.rx * sg, Math.cos(u.a * 2 + u.ph) * 0.9 * sg, Math.cos(u.a) * u.rz * sg).normalize();
         u.pos.set(x, y, z); u.dir.copy(fwd); u.g.position.copy(u.pos);
-        u.g.rotation.order = 'YXZ'; u.g.rotation.y = Math.atan2(fwd.x, fwd.z); u.g.rotation.x = -Math.asin(fwd.y) * 0.6; u.g.rotation.z = -sg * 0.3;
+        u.g.rotation.order = 'YXZ'; u.g.rotation.y = Math.atan2(fwd.x, fwd.z); u.g.rotation.x = -Math.asin(fwd.y) * 0.6; u.g.rotation.z = -sg * (u === gulls[0] ? 0.08 : 0.3);
         // glide, with bursts of flapping
         const burst = smooth(0.15, 0.5, Math.sin(t * 0.37 + u.ph * 3)) , f = Math.sin(t * 7.5 + u.ph);
-        const up = 0.12 + f * (0.12 + 0.5 * burst), tip = -0.15 - f * (0.1 + 0.35 * burst) + 0.1;
+        const up = 0.2 + f * (0.1 + 0.5 * burst), tip = -0.48 - f * (0.08 + 0.3 * burst);
         for (const [sh, el, s] of u.wings) { sh.rotation.z = s * up; el.rotation.z = tip; }
       }
     },

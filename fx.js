@@ -59,14 +59,15 @@ export function makeSmoke(origin) {
 }
 
 export function makeSpray() {
-  const E = 22, P = 46, N = E * P, r = rng(9), base = new Float32Array(N * 3), vel = new Float32Array(N * 3), ph = new Float32Array(N * 3);
+  const E = 22, P = 120, N = E * P, r = rng(9), base = new Float32Array(N * 3), vel = new Float32Array(N * 3), ph = new Float32Array(N * 3);
   for (let e = 0; e < E; e++) {
     const th = (e + r() * 0.8) / E * 6.2832, R = floeRadius(th) + 0.4, per = 3 + r() * 4, off = r() * 10, str = 0.6 + r() * 0.8;
     for (let i = 0; i < P; i++) {
-      const o = (e * P + i) * 3, sp = (r() - 0.5) * 1.6;
+      const o = (e * P + i) * 3, sp = (r() - 0.5) * 1.0, jet = Math.pow(r(), 0.6);
       base[o] = Math.cos(th) * R - Math.sin(th) * sp; base[o + 1] = 0.1; base[o + 2] = Math.sin(th) * R + Math.cos(th) * sp;
-      vel[o] = Math.cos(th) * (r() - 0.25) * 2.2 - Math.sin(th) * (r() - 0.5) * 2.5; vel[o + 1] = (3.5 + r() * 6.5) * str; vel[o + 2] = Math.sin(th) * (r() - 0.25) * 2.2 + Math.cos(th) * (r() - 0.5) * 2.5;
-      ph[o] = per; ph[o + 1] = off + r() * 0.12; ph[o + 2] = r();
+      const out = (r() - 0.35) * 1.5 * (0.5 + jet), along = (r() - 0.5) * 2.6 * (0.45 + jet * 0.6);
+      vel[o] = Math.cos(th) * out - Math.sin(th) * along; vel[o + 1] = (3.0 + jet * 9.5) * str; vel[o + 2] = Math.sin(th) * out + Math.cos(th) * along;
+      ph[o] = per; ph[o + 1] = off + r() * 0.07; ph[o + 2] = r();
     }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(base, 3)); g.setAttribute('aVel', new THREE.BufferAttribute(vel, 3)); g.setAttribute('aPh', new THREE.BufferAttribute(ph, 3));
@@ -76,15 +77,16 @@ export function makeSpray() {
     vertexShader: /* glsl */`
       attribute vec3 aVel, aPh; uniform float uTime, uAmt, uScale; varying float vA;
       void main(){
-        float tt = mod(uTime + aPh.y*aPh.x, aPh.x); float life = 1.7;
+        float tt = mod(uTime + aPh.y*aPh.x, aPh.x); float life = 2.3;
         vec3 p = position + aVel*tt + vec3(0.,-4.9*tt*tt,0.);
         float on = step(tt, life)*step(aPh.z, 0.25+uAmt*0.75);
         vec4 mv = viewMatrix*vec4(p,1.);
-        gl_PointSize = (0.5+aPh.z*0.9+tt*1.1)*uScale/max(-mv.z,1.);
-        vA = on*uAmt*(1.-tt/life)*0.8*step(0.,p.y);
+        float mist = step(0.86, aPh.z);                       // a few soft puffs drift off each burst; the rest are tight droplets
+        gl_PointSize = mix(0.34+aPh.z*0.5+tt*0.42, 1.2+tt*1.7, mist)*uScale/max(-mv.z,1.);
+        vA = on*uAmt*(1.-tt/life)*mix(1.1, 0.35, mist)*step(0.,p.y);
         gl_Position = projectionMatrix*mv;
       }`,
-    fragmentShader: `uniform sampler2D uMap; varying float vA; void main(){ float a = texture2D(uMap,gl_PointCoord).a*vA*1.6; if(a<0.004) discard; gl_FragColor = vec4(vec3(0.8,0.9,0.95), min(a,0.9)); }`,
+    fragmentShader: `uniform sampler2D uMap; varying float vA; void main(){ float a = texture2D(uMap,gl_PointCoord).a*vA*1.6; if(a<0.004) discard; gl_FragColor = vec4(vec3(0.9,0.95,1.0), min(a,0.95)); }`,
   });
   const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.renderOrder = 16;
   return { pts, update(wx) { mat.uniforms.uAmt.value = wx.spray; pts.visible = wx.spray > 0.02; } };

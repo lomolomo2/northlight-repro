@@ -46,21 +46,22 @@ vec3 aurora(vec3 d, float q){
     float body = hem*exp(-max(y,0.)/hgt);
     float rays = vnoise(az*(34.+fi*9.) + vec2(fi*13., t*0.11));
     float fine = vnoise(az*(120.+fi*30.) + vec2(t*0.25, fi*5.));
-    float comb = 0.30 + 0.9*rays*rays + 0.35*fine*q;
-    float patchy = smoothstep(0.22, 0.62, vnoise(az*(1.3+fi*0.6) + vec2(fi*4.4 - t*0.012, t*0.02)));
-    float w = (i==0?1.0:(i==1?0.38+0.4*boost:0.08+0.6*boost)) * (0.2+0.8*patchy);
+    float comb = 0.10 + 1.25*smoothstep(0.18, 0.9, rays) + 0.30*fine*q;
+    float patchy = smoothstep(0.30, 0.66, vnoise(az*(1.5+fi*0.7) + vec2(fi*4.4 - t*0.012, t*0.02)));
+    float w = (i==0?0.9:(i==1?0.55+0.35*boost:0.16+0.6*boost)) * (0.05+0.95*patchy+0.25*boost);
     float up = clamp(y/(hgt*1.6),0.,1.);
-    vec3 tint = mix(vec3(0.06,1.0,0.46), vec3(0.42,0.20,1.0), clamp(up*(0.35+uViolet*1.25) + uViolet*0.12,0.,1.));
-    tint = mix(tint, vec3(0.75,1.0,0.8), hem*exp(-max(y,0.)/(hgt*0.18))*0.45);
+    float vio = clamp(up*(0.12+uViolet*1.3) + uViolet*uViolet*0.16, 0., 1.)*(0.55+0.45*vnoise(az*3.1+vec2(fi*3.,t*0.02)));
+    vec3 tint = mix(vec3(0.0,1.0,0.36), vec3(0.42,0.10,1.0)*1.6, vio);
+    tint = mix(tint, vec3(0.25,1.0,0.62), hem*exp(-max(y,0.)/(hgt*0.18))*0.3);
     acc += tint*body*comb*w;
   }
-  return acc*uAurora*0.8;
+  return acc*min(uAurora, 0.7+0.2*uAurora)*0.46;
 }
 // q = 1: full sky (stars, moon disc); q = 0: cheaper version for reflections
 vec3 skyColor(vec3 d, float q, float dither){
   float y = max(d.y,0.);
   vec3 col = mix(uSkyHor, uSkyTop, pow(y,0.3));
-  col += vec3(0.03,0.42,0.26)*uAurora*exp(-y*9.)*0.13;                 // green air-glow low down
+  col += vec3(0.02,0.40,0.24)*uAurora*exp(-y*11.)*0.07;                 // green air-glow low down
   if(q>0.5){
     vec3 s = d*190.; vec3 c = floor(s); vec3 f = fract(s)-.5;
     float hh = fract(sin(dot(c,vec3(12.9898,78.233,37.719)))*43758.5453);
@@ -135,7 +136,7 @@ export function makeSea() {
   const uniforms = {
     ...U,
     uWave: { value: 0.45 }, uWind: { value: 0.3 }, uRipple: { value: rippleNormalTexture() },
-    uDeep: { value: new THREE.Color(0.002, 0.014, 0.026) },
+    uDeep: { value: new THREE.Color(0.003, 0.008, 0.030) },
     uLPos: { value: Array.from({ length: NLIGHT }, () => new THREE.Vector3()) },
     uLCol: { value: Array.from({ length: NLIGHT }, () => new THREE.Vector3()) },
     uBoat: { value: new THREE.Vector4() }, // x,z, dirx, dirz
@@ -168,7 +169,7 @@ export function makeSea() {
         vec3 r3 = texture2D(uRipple, p.yx*0.21 + vec2(t*0.03, -t*0.022)).xyz;
         vec3 r4 = texture2D(uRipple, p*0.0071 + vec2(-t*0.004, t*0.003)).xyz;
         float rs = (0.30 + 0.55*uWind + 0.35*uWave);
-        vec2 dn = ((r1.xy-.5)*1.1 + (r2.xy-.5)*0.8 + (r3.xy-.5)*0.45/(1.+dist*0.02) + (r4.xy-.5)*0.9)*rs;
+        vec2 dn = ((r1.xy-.5)*1.25 + (r2.xy-.5)*0.8 + (r3.xy-.5)*0.45/(1.+dist*0.02) + (r4.xy-.5)*1.5)*rs;
         dn /= (1. + dist*0.0016);
         vec3 n = normalize(vec3(-g.x - dn.x, 1., -g.y - dn.y));
         vec3 V = normalize(cameraPosition - vW);
@@ -177,11 +178,12 @@ export function makeSea() {
         vec3 R = reflect(-V,n); R.y = abs(R.y)+0.02; R = normalize(R);
         vec3 refl = skyColor(R,0.,0.5);
         float crest = clamp(vW.y*0.35+0.5,0.,1.) * (0.4+0.6*r4.z);
-        vec3 body = uDeep + vec3(0.0,0.05,0.06)*crest*(0.5+uWave*0.7) + uSkyHor*0.06;
-        vec3 col = mix(body, refl*0.5, fres);
+        vec3 body = uDeep + vec3(0.0,0.016,0.034)*crest*(0.5+uWave*0.7) + uSkyHor*0.03;
+        float sheen = 0.35 + 1.3*smoothstep(0.32,0.70,r4.z*0.8+r1.z*0.2);   // slicks and ruffled patches
+        vec3 col = mix(body, refl*0.62*sheen, fres);
         // moon glitter
         float ms = max(dot(R,uMoonDir),0.);
-        col += vec3(0.75,0.86,0.95)*(pow(ms,900.)*3.2 + pow(ms,160.)*0.22)*(1.-0.7*uFog)*(1.-0.5*uCloud);
+        col += vec3(0.75,0.86,0.95)*(pow(ms,900.)*3.6 + pow(ms,140.)*0.42*sheen)*(1.-0.7*uFog)*(1.-0.5*uCloud);
         // warm lamps
         for(int i=0;i<${NLIGHT};i++){
           vec3 L = uLPos[i]-vW; float d = length(L); L/=d;
@@ -192,9 +194,9 @@ export function makeSea() {
         // the floe: glowing shelf of submerged ice + foam fringe
         float th = atan(p.y,p.x); float fr = length(p)/floeR(th);
         float shelf = ss(1.17,1.0,fr);
-        col = mix(col, vec3(0.05,0.42,0.42)*(0.55+0.45*r1.z), shelf*0.72);
-        float foam = ss(1.075+0.06*uWave,1.0,fr + (r2.z-0.5)*0.09)*smoothstep(0.3,0.75,r3.z+ r2.z*0.5 - 0.15 + uWave*0.25);
-        col = mix(col, vec3(0.62,0.82,0.86), foam*0.75*step(0.9,fr));
+        col = mix(col, vec3(0.03,0.30,0.33)*(0.5+0.5*r1.z), shelf*shelf*0.55);
+        float foam = ss(1.03+0.07*uWave,1.0,fr + (r2.z-0.5)*0.05)*smoothstep(0.3,0.75,r3.z+ r2.z*0.5 - 0.15 + uWave*0.25);
+        col = mix(col, vec3(0.50,0.72,0.78), foam*(0.45+0.4*uWave)*step(0.9,fr));
         // boat wake
         vec2 bd = uBoat.zw; vec2 rel = p - uBoat.xy; float along = -dot(rel,bd); float side = dot(rel,vec2(-bd.y,bd.x));
         float wk = 0.7*smoothstep(-6.,2.,along)*exp(-max(along,0.)*0.075)*ss(2.2+along*0.16,0.4+along*0.05,abs(side));

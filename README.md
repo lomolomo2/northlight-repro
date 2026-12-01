@@ -8,11 +8,11 @@ A browser recreation of [northlight-thawhouse.vercel.app](https://northlight-tha
 
 ## What is in it
 
-- Cabin with a glazed gable, deck, string lights, chimney smoke, wind turbine and flag, on a cracked ice floe with drift ice around it
+- Dark-timber cabin with a glazed gable, side annex, solar panels, deck, string lights, chimney smoke, wind turbine and flag, on a cracked ice floe with drift ice around it
 - Animated sea, icebergs, an arch, a moon, procedural aurora and clouds
 - Weather presets that cross-fade: Calm, Light snow, Sea storm, Blizzard, Thaw, Aurora storm
 - Camera modes: Free flight, Guided tour, Walk the ice, Ride a gull, Follow boat
-- Procedural ambient sound (wind, sea, stove crackle, gull calls) via Web Audio, off until you turn it on
+- Procedural ambient sound via Web Audio: wind, sea and waves washing the floe (louder in storms), stove crackle near the cabin, gull calls, ice creaks. Browsers only allow sound after a gesture, so it starts on your first click, tap or key press; the speaker button or `M` mutes and unmutes it
 - Works on phones (touch to orbit, pinch to zoom)
 
 ![All views](docs/sheet.jpg)

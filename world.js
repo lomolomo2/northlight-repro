@@ -14,7 +14,7 @@ export function floeH(x, z) {
   let h = 0.72 + 0.62 * fbm(x * 0.085 + 5, z * 0.085 + 2, 3) + 0.10 * fbm(x * 0.45, z * 0.45, 2);
   const k = smooth(15.5, 9, Math.hypot(x - CABIN.x - 1, z - CABIN.z - 1.5));
   h = lerp(h, CABIN.y, k);
-  return h * (1 - 0.42 * smooth(0.8, 1.0, f));
+  return h * (1 - 0.30 * smooth(0.90, 1.0, f));
 }
 // height someone on foot stands at (deck included)
 export function groundH(x, z) {
@@ -29,7 +29,7 @@ function floeGeometry(skirt) {
   for (let a = 0; a < NA; a++) { if (r() < 0.22) cur = 1 + (r() - 0.5) * 0.07; jag.push(cur + (r() - 0.5) * 0.012); }
   const rings = [];
   for (let i = 0; i <= NR; i++) rings.push({ f: Math.pow(i / NR, 0.8), top: true });
-  if (skirt) rings.push({ f: 1.004, y: 0.18 }, { f: 1.0, y: -0.5 }, { f: 0.9, y: -3.2 });
+  if (skirt) rings.push({ f: 1.006, y: 0.06 }, { f: 1.0, y: -0.5 }, { f: 0.9, y: -3.2 });
   const pos = [], col = [], uv = [], idx = [];
   rings.forEach((R, ri) => {
     for (let a = 0; a < NA; a++) {
@@ -37,8 +37,8 @@ function floeGeometry(skirt) {
       const x = Math.cos(th) * rad, z = Math.sin(th) * rad;
       const y = R.top ? floeH(x, z) + (skirt ? 0 : 0.035) : R.y + (R.y > 0 ? (jag[a] - 1) * 3 : 0);
       pos.push(x, y, z); uv.push(x / 52 + 0.5, z / 52 + 0.5);
-      if (R.top) { const s = 0.9 + 0.1 * vnoise(x * 0.3, z * 0.3); col.push(0.80 * s, 0.87 * s, 1.0 * s); }
-      else if (R.y > 0) col.push(0.40, 0.80, 0.88); else if (R.y > -1) col.push(0.16, 0.62, 0.68); else col.push(0.03, 0.30, 0.34);
+      if (R.top) { const s = 0.80 + 0.2 * fbm(x * 0.22, z * 0.22, 3); col.push(0.78 * s, 0.84 * s, 1.0 * s); }
+      else if (R.y > 0) col.push(0.22, 0.62, 0.78); else if (R.y > -1) col.push(0.16, 0.62, 0.68); else col.push(0.03, 0.30, 0.34);
     }
   });
   for (let ri = 0; ri < rings.length - 1; ri++) for (let a = 0; a < NA; a++) {
@@ -61,10 +61,10 @@ export function makeWorld() {
 
   // ---------- materials ----------
   const std = (o, ud = {}) => { const m = new THREE.MeshStandardMaterial(o); Object.assign(m.userData, ud); return m; };
-  const darkTex = plankTexture([58, 38, 27], 0.45, 8, 3), warmTex = plankTexture([196, 112, 50], 0.3, 6, 9);
-  const deckTex = plankTexture([150, 118, 96], 0.25, 6, 4, 0.75), crateTex = plankTexture([170, 112, 62], 0.3, 4, 12, 0.25);
+  const darkTex = plankTexture([27, 21, 19], 0.5, 8, 3), warmTex = plankTexture([196, 112, 50], 0.3, 6, 9);
+  const deckTex = plankTexture([142, 112, 90], 0.25, 6, 4, 0.42), crateTex = plankTexture([170, 112, 62], 0.3, 4, 12, 0.25);
   const M = {
-    dark: std({ map: darkTex, roughness: 0.85 }, { tri: 1 / 1.7 }),
+    dark: std({ map: darkTex, roughness: 0.92 }, { tri: 1 / 1.7 }),
     warm: std({ map: warmTex, roughness: 0.7 }, { tri: 1 / 1.5 }),
     deck: std({ map: deckTex, roughness: 0.8 }, { tri: 1 / 1.2 }),
     crate: std({ map: crateTex, roughness: 0.8 }, { tri: 1 / 0.9 }),
@@ -84,6 +84,11 @@ export function makeWorld() {
     ember: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 1.1, 0.2) }),
     hole: std({ color: 0x02161c, roughness: 0.08, metalness: 0.5 }, { cast: false }),
     grey: std({ color: 0x7c868c, roughness: 0.9 }), white: std({ color: 0xe9edf0, roughness: 0.6 }),
+    panel: std({ map: textTexture((g, w, h) => { // solar cells
+      g.fillStyle = '#0a1326'; g.fillRect(0, 0, w, h); g.strokeStyle = '#3d5273'; g.lineWidth = 2;
+      for (let i = 0; i <= 8; i++) { g.beginPath(); g.moveTo(i * w / 8, 0); g.lineTo(i * w / 8, h); g.moveTo(0, i * h / 8); g.lineTo(w, i * h / 8); g.stroke(); }
+      g.strokeStyle = '#aab6c4'; g.lineWidth = 7; g.strokeRect(3, 3, w - 6, h - 6); g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.stroke();
+    }, 256, 256), roughness: 0.25, metalness: 0.6 }),
   };
   M.glow.userData.cast = M.lamp.userData.cast = M.win.userData.cast = M.ember.userData.cast = false;
 
@@ -98,7 +103,7 @@ export function makeWorld() {
   const meltGeo = new THREE.CircleGeometry(1, 64).rotateX(-Math.PI / 2);
   { const p = meltGeo.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), k = floeRadius(Math.atan2(z, x)) * 0.8; p.setX(i, x * k); p.setZ(i, z * k); } }
   const melt = new THREE.Mesh(meltGeo,
-    new THREE.MeshStandardMaterial({ color: 0x0b3b45, roughness: 0.05, metalness: 0.7, transparent: true, opacity: 0, depthWrite: false }));
+    new THREE.MeshStandardMaterial({ color: 0x175866, roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0, depthWrite: false, emissive: 0x06262e, emissiveIntensity: 0.6 }));
   melt.position.y = 0.8; floeGroup.add(melt);
   // loose slabs hugging the edge
   {
@@ -117,7 +122,7 @@ export function makeWorld() {
   // ---------- cabin ----------
   const b = new Builder();
   const { W, L } = CABIN, WH = 3.4, RH = 6.0, A = Math.atan((RH - WH) / W), tanA = Math.tan(A);
-  const roofSnow = [], spin = [];
+  const roofSnow = [], spin = [], AW = 2.5, AD = 3.3, AH = 2.95, AZ = L - 0.9 - 3.3 / 2;
   let chimneyTop, cabinGroup = new THREE.Group();
   cabinGroup.position.set(CABIN.x, CABIN.y, CABIN.z); cabinGroup.rotation.y = CABIN.ry; cabinGroup.scale.setScalar(CABIN.S); group.add(cabinGroup);
   const gable = (inset = 0) => { const s = new THREE.Shape(); s.moveTo(-W + inset, 0.5); s.lineTo(W - inset, 0.5); s.lineTo(W - inset, WH - inset * 0.3); s.lineTo(0, RH - inset * 1.2); s.lineTo(-W + inset, WH - inset * 0.3); s.closePath(); return s; };
@@ -167,7 +172,34 @@ export function makeWorld() {
     b.box(M.win, 0.05, 0.95, 2.1, W + 0.005, 2.25, -1.6); b.box(M.black, 0.08, 0.08, 2.26, W + 0.02, 2.76, -1.6); b.box(M.black, 0.08, 0.08, 2.26, W + 0.02, 1.74, -1.6);
     for (const z of [-2.69, -1.95, -1.25, -0.51]) b.box(M.black, 0.08, 1.02, 0.07, W + 0.02, 2.25, z);
     b.add(M.snow, snowCap(0.3, 0.12, 2.3, 8, 3, 6), W + 0.12, 1.72, -1.6);
-    b.box(M.win, 0.05, 0.9, 1.4, -W - 0.005, 2.25, 0.5); b.box(M.black, 0.08, 1.0, 0.07, -W - 0.02, 2.25, 0.5); b.box(M.black, 0.08, 0.08, 1.56, -W - 0.02, 2.74, 0.5); b.box(M.black, 0.08, 0.08, 1.56, -W - 0.02, 1.76, 0.5);
+    // side annex (-X): a lower dark box with its own lit windows and a flat snowy roof
+    b.frame(-W - AW / 2, 0, AZ, 0, () => {
+      b.box(M.black, AW + 0.1, 0.4, AD + 0.1, 0, 0.2, 0);
+      b.box(M.dark, AW, AH - 0.4, 0.16, 0, (AH + 0.4) / 2, -AD / 2 + 0.08); b.box(M.dark, 0.16, AH - 0.4, AD, -AW / 2 + 0.08, (AH + 0.4) / 2, 0);
+      // front wall around the window
+      b.box(M.dark, AW, 0.75, 0.16, 0, 0.4 + 0.375, AD / 2 - 0.08); b.box(M.dark, AW, 0.42, 0.16, 0, AH - 0.21, AD / 2 - 0.08);
+      for (const s of [-1, 1]) b.box(M.dark, 0.34, AH - 0.4, 0.16, s * (AW / 2 - 0.17), (AH + 0.4) / 2, AD / 2 - 0.08);
+      b.box(M.win, AW - 0.66, AH - 1.56, 0.05, 0, (AH + 0.73) / 2, AD / 2 - 0.1);
+      b.box(M.black, 0.07, AH - 1.5, 0.09, 0, (AH + 0.73) / 2, AD / 2 - 0.03);
+      for (const y of [1.15, AH - 0.42]) b.box(M.black, AW - 0.56, 0.08, 0.1, 0, y, AD / 2 - 0.03);
+      for (const s of [-1, 1]) b.box(M.black, 0.08, AH - 1.5, 0.1, s * (AW / 2 - 0.32), (AH + 0.73) / 2, AD / 2 - 0.03);
+      b.add(M.snow, snowCap(AW - 0.5, 0.1, 0.26, 12, 3, 2), 0, 1.2, AD / 2 + 0.06);
+      // small window on the outer side
+      b.box(M.win, 0.05, 0.8, 1.1, -AW / 2 - 0.005, 1.95, -0.3); b.box(M.black, 0.08, 0.9, 0.07, -AW / 2 - 0.02, 1.95, -0.3);
+      for (const y of [1.52, 2.38]) b.box(M.black, 0.08, 0.08, 1.24, -AW / 2 - 0.02, y, -0.3);
+      // roof
+      b.box(M.roof, AW + 0.3, 0.14, AD + 0.4, -0.1, AH + 0.07, 0); b.box(M.black, AW + 0.36, 0.2, 0.08, -0.1, AH + 0.04, AD / 2 + 0.2); b.box(M.black, 0.08, 0.2, AD + 0.44, -AW / 2 - 0.26, AH + 0.04, 0);
+      const cap = new THREE.Mesh(snowCap(AW + 0.34, 0.34, AD + 0.44, 14, 6, 8), M.snow); cap.geometry.translate(0, 0.17, 0);
+      cap.position.set(-W - AW / 2 - 0.1, AH + 0.14, AZ); cap.castShadow = true; cabinGroup.add(cap); roofSnow.push(cap);
+    });
+    // solar panels on the -X slope, propped clear of the snow
+    {
+      const u = 1.55, cx = -(W + 0.5 - u * Math.cos(A)), cy = RH - (W + 0.5) * tanA + u * Math.sin(A) + 0, nx = -Math.sin(A), ny = Math.cos(A);
+      for (const z of [0.55, 2.55]) {
+        b.box(M.panel, 2.3, 0.05, 1.9, cx + nx * 0.62, cy + ny * 0.62, z, 0, 0, A); b.box(M.black, 2.36, 0.04, 1.96, cx + nx * 0.585, cy + ny * 0.585, z, 0, 0, A);
+        for (const dz of [-0.7, 0.7]) b.box(M.black, 0.06, 0.5, 0.06, cx + nx * 0.36, cy + ny * 0.36, z + dz, 0, 0, A);
+      }
+    }
     // skis, boots, woodpile, block + axe
     b.box(M.warm, 0.03, 2.0, 0.12, W + 0.3, 1.45, 0.55, 0, 0, 0.2); b.box(M.warm, 0.03, 2.0, 0.12, W + 0.34, 1.45, 0.75, 0, 0, 0.22);
     b.cyl(M.black, 0.09, 0.1, 0.34, W + 0.5, 0.74, 1.3); b.cyl(M.black, 0.09, 0.1, 0.34, W + 0.55, 0.74, 1.55);
@@ -214,12 +246,12 @@ export function makeWorld() {
     });
     b.cyl(M.black, 0.22, 0.22, 0.04, -1.65, 0.95, L + 2.5); b.cyl(M.black, 0.03, 0.03, 0.42, -1.65, 0.73, L + 2.5); b.cyl(M.white, 0.05, 0.045, 0.1, -1.6, 1.02, L + 2.5);
     // drifts against the walls
-    b.sph(M.snow, 1, -W - 0.3, 0.1, -1, 0.9, 0.5, 3.4); b.sph(M.snow, 1, 0, 0.1, -L - 0.3, 3.0, 0.55, 0.9); b.sph(M.snow, 1, W + 0.2, 0.05, -4.2, 1.2, 0.5, 1.0);
+    b.sph(M.snow, 1, -W - 0.3, 0.1, -2.6, 0.9, 0.5, 1.7); b.sph(M.snow, 1, -W - AW - 0.2, 0.05, AZ, 0.7, 0.4, 1.9); b.sph(M.snow, 1, 0, 0.1, -L - 0.3, 3.0, 0.55, 0.9); b.sph(M.snow, 1, W + 0.2, 0.05, -4.2, 1.2, 0.5, 1.0);
   }, 0, 0, CABIN.S);
   // ridge snow + icicles (in cabin space)
   {
     const ridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 2 * L + 0.4, 4, 10).rotateX(Math.PI / 2), M.snow);
-    ridge.position.set(0, RH + 0.28, 0); ridge.scale.set(1.5, 1, 1); ridge.castShadow = true; cabinGroup.add(ridge); roofSnow.push(ridge);
+    ridge.position.set(0, RH + 0.28, 0); ridge.scale.set(1.5, 1, 1); ridge.castShadow = true; ridge.userData.ridge = true; cabinGroup.add(ridge); roofSnow.push(ridge);
     const N = 120, r = rng(8), ic = new THREE.InstancedMesh(new THREE.ConeGeometry(0.028, 1, 5).translate(0, -0.5, 0),
       new THREE.MeshStandardMaterial({ color: 0xcfe9f7, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.8, emissive: 0x223844, emissiveIntensity: 0.4 }), N);
     const d = new THREE.Object3D(), ey = RH - (W + 0.5) * tanA;
@@ -351,9 +383,11 @@ export function makeWorld() {
   // ---------- lights ----------
   const spot = new THREE.SpotLight(0xffa45a, 300, 50, 1.15, 1, 1.9);
   spot.position.copy(fromCabin(0, 3.2, 1.5)); spot.target.position.copy(fromCabin(0, 0.2, 14)); group.add(spot, spot.target);
-  const porch = new THREE.PointLight(0xffb070, 16, 18, 1.8); porch.position.copy(fromCabin(W + 0.8, 2.5, 1.3)); group.add(porch);
+  const porch = new THREE.PointLight(0xffb070, 7, 14, 1.8); porch.position.copy(fromCabin(W + 0.8, 2.5, 1.3)); group.add(porch);
   const lant = new THREE.PointLight(0xff9a50, 26, 16, 1.8); lant.position.copy(lanternPos); group.add(lant);
-  const sideWin = new THREE.PointLight(0xff9a50, 12, 12, 1.8); sideWin.position.copy(fromCabin(W + 1.2, 2.2, -1.6)); group.add(sideWin);
+  const sideWin = new THREE.PointLight(0xff9a50, 5, 10, 1.8); sideWin.position.copy(fromCabin(W + 1.2, 2.2, -1.6)); group.add(sideWin);
+  const annexWin = new THREE.PointLight(0xff9a50, 9, 11, 1.8); annexWin.position.copy(fromCabin(-W - AW / 2, 1.9, AZ + AD / 2 + 0.9)); group.add(annexWin);
+  addHalo(fromCabin(-W - AW / 2, 1.95, AZ + AD / 2), [1.0, 0.6, 0.25], 2.6, 0.03).soft = 0.14;
   addHalo(fromCabin(W + 0.2, 2.35, 1.25), [1.0, 0.75, 0.45], 2.6, 0.05);
   addHalo(fromCabin(1.3, 3.0, 2.9), [1.0, 0.8, 0.5], 2.4, 0.03).soft = 0.4;
   addHalo(fromCabin(0, 2.6, L + 0.2), [1.0, 0.55, 0.2], 12, 0.04).soft = 0.08;
@@ -376,9 +410,9 @@ export function makeWorld() {
       spot.intensity = 300 * fl; lant.intensity = 26 * (1 + Math.sin(t * 13.3) * 0.12 + Math.sin(t * 31) * 0.06);
       // thaw: floe sinks a touch, melt pools spread, roof sheds snow, cracks open
       floeGroup.position.y = -0.22 * wx.thaw;
-      melt.material.opacity = Math.min(0.9, wx.thaw * 1.2); melt.position.y = 0.8 + 0.25 * wx.thaw; melt.visible = wx.thaw > 0.01;
+      melt.material.opacity = Math.min(0.8, wx.thaw * 1.1); melt.position.y = 0.8 + 0.25 * wx.thaw; melt.visible = wx.thaw > 0.01;
       cracks.material.opacity = Math.min(1, 0.12 + wx.crack * 0.85);
-      roofSnow.forEach((s, i) => { if (i < 2) s.scale.y = 1 - 0.72 * wx.thaw; else s.scale.set(1.5 - 0.5 * wx.thaw, 1 - 0.7 * wx.thaw, 1); });
+      roofSnow.forEach(s => { if (s.userData.ridge) s.scale.set(1.5 - 0.5 * wx.thaw, 1 - 0.7 * wx.thaw, 1); else s.scale.y = 1 - 0.72 * wx.thaw; });
       M.snow.color.setRGB(lerp(0.86, 0.66, wx.thaw), lerp(0.90, 0.76, wx.thaw), lerp(0.97, 0.86, wx.thaw));
     },
   };

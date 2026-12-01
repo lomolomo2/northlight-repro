@@ -45,12 +45,12 @@ const snow = makeSnow(phone ? 3500 : 7000), smoke = makeSmoke(world.chimneyTop),
 scene.add(snow.pts, smoke.pts, spray.pts, halos.pts);
 
 const moonAz = Math.atan2(U.uMoonDir.value.x, U.uMoonDir.value.z);
-const moon = new THREE.DirectionalLight(0xa9c8ff, 1.5);
+const moon = new THREE.DirectionalLight(0xa9c0ff, 1.3);
 moon.position.set(Math.sin(moonAz) * 60, 46, Math.cos(moonAz) * 60); moon.castShadow = true;
 moon.shadow.mapSize.set(phone ? 1024 : 2048, phone ? 1024 : 2048);
 Object.assign(moon.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 10, far: 160 });
 moon.shadow.bias = -0.0006; moon.shadow.normalBias = 0.05; scene.add(moon);
-const fill = new THREE.DirectionalLight(0x8fb8d8, 0.9); fill.position.set(20, 30, 60); scene.add(fill);
+const fill = new THREE.DirectionalLight(0x8fa8e0, 0.6); fill.position.set(20, 30, 60); scene.add(fill);
 const hemi = new THREE.HemisphereLight(0x5f9fb0, 0x0a2830, 1.0); scene.add(hemi);
 
 // ---------- weather ----------
@@ -81,15 +81,15 @@ function applyWeather(dt) {
   for (const f of FIELDS) wx[f] += (tgt[f] - wx[f]) * k;
   U.uAurora.value = wx.aurora; U.uViolet.value = wx.violet; U.uCloud.value = wx.cloud; U.uFog.value = wx.fog;
   const au = Math.min(wx.aurora, 1.3);
-  U.uSkyHor.value.setRGB(lerp(0.008, 0.06, wx.fog), lerp(0.062, 0.10, wx.fog) + au * 0.016, lerp(0.085, 0.115, wx.fog));
+  U.uSkyHor.value.setRGB(lerp(0.006, 0.06, wx.fog), lerp(0.040, 0.10, wx.fog) + au * 0.016, lerp(0.075, 0.115, wx.fog));
   const fc = wx.fog * wx.cloud;
-  U.uSkyTop.value.setRGB(lerp(0.006, 0.03, fc) + wx.violet * au * 0.008, lerp(0.010, 0.045, fc), lerp(0.05, 0.06, fc));
-  U.uFogCol.value.setRGB(lerp(0.008, 0.085, wx.fog), lerp(0.062, 0.125, wx.fog) + au * 0.026 * (1 - wx.fog), lerp(0.082, 0.14, wx.fog) + au * 0.008);
+  U.uSkyTop.value.setRGB(lerp(0.007, 0.03, fc) + wx.violet * au * 0.012, lerp(0.010, 0.045, fc), lerp(0.062, 0.06, fc));
+  U.uFogCol.value.setRGB(lerp(0.006, 0.085, wx.fog), lerp(0.042, 0.125, wx.fog) + au * 0.024 * (1 - wx.fog), lerp(0.072, 0.14, wx.fog) + au * 0.008);
   const dens = 0.0010 + Math.pow(wx.fog, 1.6) * 0.011;
   U.uFogDensity.value = dens; scene.fog.density = dens * (0.55 + 0.45 * wx.fog); scene.fog.color.copy(U.uFogCol.value);
   sea.material.uniforms.uWave.value = wx.wave; sea.material.uniforms.uWind.value = wx.wind; seaState.wave = wx.wave;
-  moon.intensity = 1.7 * (1 - 0.55 * wx.cloud); fill.intensity = 0.9 * (1 - 0.3 * wx.cloud);
-  hemi.color.setRGB(0.30 + wx.violet * au * 0.22, 0.52 + au * 0.16, 0.62 + wx.violet * au * 0.25); hemi.intensity = 0.9 + au * 0.25;
+  moon.intensity = 1.4 * (1 - 0.55 * wx.cloud); fill.intensity = 0.6 * (1 - 0.3 * wx.cloud);
+  hemi.color.setRGB(0.30 + wx.violet * au * 0.22, 0.52 + au * 0.16, 0.62 + wx.violet * au * 0.25); hemi.intensity = 0.8 + au * 0.2;
 }
 
 // ---------- cameras ----------
@@ -189,9 +189,12 @@ function updateCamera(t, dt) {
     const v = 2.3 * sp; let nx = walk.pos.x + mx * v * dt, nz = walk.pos.z + mz * v * dt;
     const r = Math.hypot(nx, nz), lim = floeRadius(Math.atan2(nz, nx)) - 1.3; if (r > lim) { nx *= lim / r; nz *= lim / r; }
     let [lx, lz] = toCabin(nx, nz);
-    if (Math.abs(lx) < 3.55 && Math.abs(lz) < 4.55) { // keep out of the walls
-      if (3.55 - Math.abs(lx) < 4.55 - Math.abs(lz)) lx = Math.sign(lx) * 3.55; else lz = Math.sign(lz) * 4.55;
-      const w = fromCabin(lx, 0, lz); nx = w.x; nz = w.z;
+    for (const [cx, cz, hx, hz] of [[0, 0, 3.55, 4.55], [-4.5, 1.65, 1.65, 2.05]]) { // keep out of the walls (cabin, annex)
+      const dx = lx - cx, dz = lz - cz;
+      if (Math.abs(dx) < hx && Math.abs(dz) < hz) {
+        if (hx - Math.abs(dx) < hz - Math.abs(dz)) lx = cx + Math.sign(dx) * hx; else lz = cz + Math.sign(dz) * hz;
+        const w = fromCabin(lx, 0, lz); nx = w.x; nz = w.z;
+      }
     }
     walk.pos.x = nx; walk.pos.z = nz;
     const moving = (mx || mz) ? 1 : 0, gy = groundH(nx, nz) + 1.8 + Math.sin(t * 9) * 0.035 * moving;
@@ -204,15 +207,15 @@ function updateCamera(t, dt) {
       target = V3(CABIN.x + 1 + Math.sin(tourT * 0.05) * 3, 3.2, CABIN.z + 1);
     } else if (mode === 'gull') {
       const g = gulls.gulls[0]; fwd.set(g.dir.x, 0, g.dir.z).normalize();
-      tmpPose.pos.copy(g.pos).addScaledVector(fwd, -3.6).add(V3(0, 1.9, 0));
+      tmpPose.pos.copy(g.pos).addScaledVector(fwd, -3.9).add(V3(0, 1.9, 0));
       if (!camFollow.init) { camFollow.gull.copy(tmpPose.pos); camFollow.init = true; }
-      camFollow.gull.lerp(tmpPose.pos, 1 - Math.exp(-dt * 4)); P.copy(camFollow.gull);
-      target = g.pos.clone().addScaledVector(fwd, 6).add(V3(0, -1.6, 0));
+      camFollow.gull.lerp(tmpPose.pos, 1 - Math.exp(-dt * 6)); P.copy(camFollow.gull);
+      target = g.pos.clone().addScaledVector(fwd, 6).add(V3(0, -1.5, 0));
     } else {
-      const s = boat.st; tmpPose.pos.copy(s.pos).addScaledVector(s.dir, -17.5).add(V3(0, 8, 0)).addScaledVector(V3(-s.dir.z, 0, s.dir.x), -2.0);
+      const s = boat.st; tmpPose.pos.copy(s.pos).addScaledVector(s.dir, -16).add(V3(0, 6.4, 0)).addScaledVector(V3(-s.dir.z, 0, s.dir.x), -4.4);
       if (!camFollow.init) { camFollow.boat.copy(tmpPose.pos); camFollow.init = true; }
       camFollow.boat.lerp(tmpPose.pos, 1 - Math.exp(-dt * 2.5)); P.copy(camFollow.boat);
-      target = s.pos.clone().addScaledVector(s.dir, 3).add(V3(0, 2.6, 0));
+      target = s.pos.clone().addScaledVector(s.dir, 3).add(V3(0, 1.6, 0)).addScaledVector(V3(-s.dir.z, 0, s.dir.x), -0.4);
     }
     quatLook(P, target, Q);
     if (lookOff.yaw || lookOff.pitch) { Q.premultiply(new THREE.Quaternion().setFromAxisAngle(UP, lookOff.yaw)); Q.multiply(new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), lookOff.pitch)); }
