@@ -280,7 +280,21 @@ function closePanels() { for (const [p, b] of panels) { $(p).hidden = true; $(b)
 function togglePanel(p, b) { const open = $(p).hidden; closePanels(); if (open) { $(p).hidden = false; $(b).setAttribute('aria-expanded', 'true'); } }
 for (const [p, b] of panels) $(b).addEventListener('click', () => togglePanel(p, b));
 function toggleUI() { const hid = $('ui').classList.toggle('hidden'); $('showBtn').hidden = !hid; closePanels(); }
-function toggleSound() { $('sndBtn').setAttribute('aria-pressed', String(audio.toggle())); }
+// Sound wakes on the visitor's first tap, click or key press (browsers refuse it earlier); the speaker button and M mute it.
+let muted = false;
+function paintSound() { const b = $('sndBtn'); b.setAttribute('aria-pressed', String(audio.on)); b.title = audio.on ? 'Mute (M)' : 'Sound on (M)'; b.setAttribute('aria-label', b.title); if (audio.on) $('sndHint').classList.add('gone'); }
+function wakeSound(e) {
+  if (muted || (audio.on && audio.running)) return;
+  if (e.type === 'keydown' && (e.key === 'm' || e.key === 'M' || e.metaKey || e.ctrlKey || e.altKey)) return;
+  if (e.target && e.target.closest && e.target.closest('#sndBtn')) return;
+  try { audio.start(); } catch (err) { console.warn('Audio unavailable', err); muted = true; }
+  paintSound();
+}
+// pointerdown counts as a gesture for mice, touchend/pointerup/click for fingers
+for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, wakeSound, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && audio.on && !audio.running) { try { audio.start(); } catch { /* next gesture will */ } } });
+function toggleSound() { try { muted = audio.toggle() === false; } catch (err) { console.warn('Audio unavailable', err); } paintSound(); }
+window.__nlAudio = audio; // read-only handle for level checks
 $('hideBtn').addEventListener('click', toggleUI); $('showBtn').addEventListener('click', toggleUI); $('sndBtn').addEventListener('click', toggleSound);
 document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 document.querySelectorAll('[data-wx]').forEach(b => b.addEventListener('click', () => setWeather(b.dataset.wx)));
