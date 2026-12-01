@@ -1,6 +1,6 @@
 // Northlight — icebergs, drifting ice, the boat, gulls and buoys.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder, snowCap, textTexture, noiseTexture, fbm, vnoise, smooth, lerp, rng } from './util.js';
 import { waveHeight, floeRadius } from './sky.js';
 
@@ -138,10 +138,11 @@ export function makeBoat(addHalo) {
   const root = new THREE.Group(), std = o => new THREE.MeshStandardMaterial(o);
   const half = t => 2.15 * Math.min(1, 0.80 + 0.5 * t) * Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, (t - 0.42) / 0.58), 2.3)));
   const sheer = t => 1.25 + 1.0 * t * t * t + 0.18 * (1 - t) * (1 - t), keel = t => -0.85 + 1.2 * Math.pow(t, 6);
-  const NS = 26, LEN = 14, pos = [], col = [], navy = [0.03, 0.06, 0.12], red = [0.55, 0.07, 0.05], white = [0.82, 0.85, 0.88];
+  const NS = 26, LEN = 14, pos = [], col = [], navy = [0.040, 0.070, 0.165], red = [0.36, 0.05, 0.04], white = [0.84, 0.87, 0.90], cap = [0.36, 0.22, 0.12];
   const ring = t => {
     const b = Math.max(half(t), 0.02), s = sheer(t), k = keel(t), z = (t - 0.5) * LEN;
-    const pr = [[0, k, navy], [0.62, k + 0.3, navy], [0.9, 0.22, navy], [0.9, 0.22, red], [0.94, 0.48, red], [0.94, 0.48, white], [1.0, s, white], [0.96, s, white], [0.93, s - 0.38, white]];
+    // antifouling red below the chine, navy topsides with a white rubbing strake, timber cap rail, pale inside of the bulwark
+    const pr = [[0, k, red], [0.62, k + 0.3, red], [0.9, 0.2, red], [0.9, 0.2, navy], [0.955, s - 0.52, navy], [0.955, s - 0.52, white], [0.966, s - 0.41, white], [0.966, s - 0.41, navy], [0.995, s - 0.06, navy], [0.995, s - 0.06, cap], [1.0, s, cap], [0.95, s, cap], [0.95, s, white], [0.93, s - 0.38, white]];
     return pr.map(([f, y, c]) => ({ x: f * b, y: Math.max(y, k), z, c }));
   };
   const quad = (a, b2, c, d, flip) => { const L = flip ? [a, c, b2, b2, c, d] : [a, b2, c, b2, d, c]; for (const v of L) { pos.push(v.x, v.y, v.z); col.push(...v.c); } };
@@ -152,13 +153,14 @@ export function makeBoat(addHalo) {
       quad(m(A[j]), m(A[j + 1]), m(B[j]), m(B[j + 1]), s > 0);
     }
   }
-  { const A = ring(0); for (let j = 0; j < 6; j++) { const m = v => ({ x: -v.x, y: v.y, z: v.z, c: v.c }); quad(m(A[j]), m(A[j + 1]), A[j], A[j + 1], true); } }
-  const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); hg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); hg.computeVertexNormals();
-  const hull = new THREE.Mesh(hg, std({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide })); root.add(hull);
+  { const A = ring(0).map(v => ({ ...v, z: v.z - 0.002 })); for (let j = 0; j < 10; j++) { const m = v => ({ x: -v.x, y: v.y, z: v.z, c: v.c }); quad(m(A[j]), m(A[j + 1]), A[j], A[j + 1], true); } }   // transom (kept apart so its edge stays crisp)
+  let hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); hg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  hg = mergeVertices(hg, 1e-4); hg.computeVertexNormals();   // welded, so the plating is smooth within each colour band
+  const hull = new THREE.Mesh(hg, std({ vertexColors: true, roughness: 0.42, metalness: 0.1, side: THREE.DoubleSide })); root.add(hull);
   // deck
   const dsh = new THREE.Shape(); for (let i = 0; i <= NS; i++) { const t = i / NS; dsh[i ? 'lineTo' : 'moveTo'](half(t) * 0.93, (t - 0.5) * LEN); } for (let i = NS; i >= 0; i--) { const t = i / NS; dsh.lineTo(-half(t) * 0.93, (t - 0.5) * LEN); }
   const M = {
-    deck: std({ color: 0xb9c3c9, roughness: 0.9 }), white: std({ color: 0xdfe4e8, roughness: 0.55 }), red: std({ color: 0x9a1f18, roughness: 0.6 }), yellow: std({ color: 0xd9a21e, roughness: 0.55 }),
+    deck: std({ color: 0x7d6148, roughness: 0.9, side: THREE.DoubleSide }), white: std({ color: 0xdfe4e8, roughness: 0.55 }), red: std({ color: 0x9a1f18, roughness: 0.6 }), yellow: std({ color: 0xd9a21e, roughness: 0.55 }),
     black: std({ color: 0x0b0d10, roughness: 0.7 }), orange: std({ color: 0xe2571d, roughness: 0.6 }), wood: std({ color: 0x6c4226, roughness: 0.8 }), metal: std({ color: 0x9aa4ab, roughness: 0.4, metalness: 0.7 }),
     win: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.7, 0.6) }), lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.2, 2) }), green: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 3, 0.9) }),
     snow: std({ color: 0xdbe6f7, roughness: 0.95 }),
@@ -169,19 +171,24 @@ export function makeBoat(addHalo) {
   b.box(M.white, 2.3, 2.1, 2.7, 0, 2.0, 1.4); b.box(M.red, 2.7, 0.14, 3.1, 0, 3.12, 1.4); b.add(M.snow, snowCap(2.5, 0.16, 2.9, 3, 4, 4), 0, 3.25, 1.4);
   for (const s of [-1, 1]) { b.box(M.win, 0.04, 0.55, 0.5, s * 1.16, 2.45, 2.1); b.box(M.win, 0.04, 0.55, 0.5, s * 1.16, 2.45, 1.4); b.box(M.wood, 0.05, 1.5, 0.6, s * 1.16, 1.75, 0.5); }
   b.box(M.win, 1.7, 0.55, 0.04, 0, 2.45, 2.76); b.box(M.win, 0.5, 0.5, 0.04, -0.6, 2.4, 0.04);
+  for (const s of [-1, 1]) { for (const z of [2.1, 1.4]) b.box(M.black, 0.03, 0.67, 0.62, s * 1.153, 2.45, z); b.box(M.black, 0.06, 0.6, 0.05, s * 0.29, 2.45, 2.765); }   // window frames, mullions
+  b.box(M.black, 1.82, 0.67, 0.03, 0, 2.45, 2.753); b.box(M.white, 2.5, 0.08, 2.9, 0, 0.98, 1.4);
+  b.cyl(M.black, 0.23, 0.27, 1.7, 0.5, 1.77, -0.55, 0, 0, 0, 12); b.cyl(M.red, 0.262, 0.268, 0.24, 0.5, 2.25, -0.55, 0, 0, 0, 12);   // funnel
+  b.box(M.wood, 0.75, 0.38, 0.52, -0.95, 1.11, -4.5); b.box(M.wood, 0.75, 0.38, 0.52, 0.75, 1.11, -4.35); b.box(M.snow, 0.66, 0.06, 0.44, -0.95, 1.32, -4.5);   // fish boxes
   b.add(M.orange, new THREE.TorusGeometry(0.26, 0.07, 6, 14), 1.2, 2.0, 0.45, 0, Math.PI / 2, 0);
   b.cyl(M.white, 0.22, 0.22, 0.7, 0.5, 3.45, 0.9, 0, 0, Math.PI / 2); b.box(M.metal, 1.3, 0.06, 0.12, 0, 3.8, 1.9); b.cyl(M.metal, 0.03, 0.03, 0.6, 0, 3.5, 1.9);
   // mast
   b.cyl(M.yellow, 0.07, 0.09, 6.2, 0, 4.0, 3.6, 0, 0, 0, 8); b.box(M.yellow, 2.0, 0.07, 0.07, 0, 5.6, 3.6); b.sph(M.lamp, 0.09, 0, 7.15, 3.6);
   b.rod(M.black, V3(0, 7.0, 3.6), V3(0, 1.9, 6.7), 0.012, 3); b.rod(M.black, V3(0, 7.0, 3.6), V3(0, 3.2, 1.4), 0.012, 3); b.rod(M.black, V3(0, 5.6, 3.6), V3(1.1, 3.2, 2.2), 0.01, 3);
+  b.rod(M.yellow, V3(0, 1.7, 3.78), V3(0, 4.9, 6.1), 0.055, 6); b.rod(M.black, V3(0, 7.0, 3.6), V3(0, 4.9, 6.1), 0.01, 3); b.rod(M.black, V3(0, 7.0, 3.6), V3(0, 4.45, -5.9), 0.01, 3);   // derrick, topping lift, triatic stay
   b.cyl(M.metal, 0.012, 0.012, 2.6, 0.9, 4.4, 0.4); b.cyl(M.metal, 0.012, 0.012, 2.0, -0.8, 4.1, 0.6);
   // gantry + net drum
   for (const s of [-1, 1]) b.rod(M.yellow, V3(s * 1.65, 0.9, -5.2), V3(s * 1.35, 4.3, -5.9), 0.1, 6);
   b.box(M.yellow, 3.0, 0.2, 0.2, 0, 4.35, -5.9); b.box(M.black, 0.5, 0.14, 0.2, 0.9, 4.2, -5.75); b.sph(M.lamp, 0.08, 0.9, 4.12, -5.7);
-  b.cyl(M.black, 0.62, 0.62, 2.2, 0, 1.6, -3.0, 0, 0, Math.PI / 2, 14); b.cyl(M.metal, 0.8, 0.8, 0.06, 1.12, 1.6, -3.0, 0, 0, Math.PI / 2, 14); b.cyl(M.metal, 0.8, 0.8, 0.06, -1.12, 1.6, -3.0, 0, 0, Math.PI / 2, 14);
-  for (let i = 0; i < 6; i++) b.sph(M.orange, 0.17, -0.85 + i * 0.34, 2.28, -2.9, 1, 1, 1, 8);
-  b.add(M.snow, snowCap(1.8, 0.12, 0.7, 6, 4, 3), 0, 2.2, -3.25);
-  b.rod(M.black, V3(0.6, 4.3, -5.9), V3(0.4, 2.2, -3.2), 0.015, 3); b.rod(M.black, V3(-0.6, 4.3, -5.9), V3(-0.4, 2.2, -3.2), 0.015, 3);
+  b.cyl(M.black, 0.44, 0.44, 1.8, 0, 1.48, -3.0, 0, 0, Math.PI / 2, 14); b.cyl(M.metal, 0.6, 0.6, 0.06, 0.92, 1.48, -3.0, 0, 0, Math.PI / 2, 14); b.cyl(M.metal, 0.6, 0.6, 0.06, -0.92, 1.48, -3.0, 0, 0, Math.PI / 2, 14);
+  for (let i = 0; i < 5; i++) b.sph(M.orange, 0.15, -0.64 + i * 0.32, 1.98, -2.92, 1, 1, 1, 8);
+  b.add(M.snow, snowCap(1.5, 0.1, 0.5, 6, 4, 3), 0, 1.9, -3.2);
+  b.rod(M.black, V3(0.6, 4.3, -5.9), V3(0.4, 1.9, -3.1), 0.015, 3); b.rod(M.black, V3(-0.6, 4.3, -5.9), V3(-0.4, 1.9, -3.1), 0.015, 3);
   b.box(M.wood, 0.14, 0.9, 0.5, 1.6, 1.5, -6.4); b.box(M.wood, 0.14, 0.9, 0.5, -1.6, 1.5, -6.4);
   // bow rail, tyres, snow
   for (let i = 0; i <= 8; i++) { const t = 0.62 + i * 0.045; for (const s of [-1, 1]) b.cyl(M.metal, 0.015, 0.015, 0.55, s * half(t) * 0.95, sheer(t) + 0.27, (t - 0.5) * LEN, 0, 0, 0, 4); }
@@ -201,8 +208,8 @@ export function makeBoat(addHalo) {
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.4), nameMat); pl.position.set(s * (half(t) + 0.03) * 0.985, 1.25, (t - 0.5) * LEN); pl.rotation.y = s * (Math.PI / 2 - ang * 1); root.add(pl);
   }
   b.build(root).forEach(m => { m.castShadow = false; m.receiveShadow = false; });
-  const light = new THREE.PointLight(0xffc27a, 60, 40, 1.8); light.position.set(0.9, 4.0, -5.4); root.add(light);
-  const hl = [addHalo(V3(), [1.0, 0.85, 0.55], 3.4, 0.05), addHalo(V3(), [1.0, 0.8, 0.5], 4.2, 0.05), addHalo(V3(), [0.2, 1.0, 0.5], 1.6, 0)];
+  const light = new THREE.PointLight(0xffc27a, 22, 40, 1.8); light.position.set(0.9, 4.0, -5.4); root.add(light);
+  const hl = [addHalo(V3(), [1.0, 0.85, 0.55], 3.4, 0.05), addHalo(V3(), [1.0, 0.8, 0.5], 2.8, 0.05), addHalo(V3(), [0.2, 1.0, 0.5], 1.6, 0)];
   const lp = [V3(0, 7.15, 3.6), V3(0.9, 4.1, -5.7), V3(1.2, 3.3, 2.6)];
   const st = { a: -0.55, pos: V3(), dir: V3(0, 0, 1), lightPos: V3(), mastPos: V3() };
   const RX = 64, RZ = 50;
@@ -226,40 +233,52 @@ export function makeBoat(addHalo) {
 // ---------- gulls ----------
 export function makeGulls(n = 9) {
   const group = new THREE.Group(), r = rng(31);
-  const white = new THREE.MeshStandardMaterial({ color: 0xe8ecef, roughness: 0.8, emissive: 0x556677, emissiveIntensity: 0.22 });
-  const wingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, emissive: 0x445566, emissiveIntensity: 0.12 });
-  const mantle = new THREE.MeshStandardMaterial({ color: 0x66707e, roughness: 0.85, emissive: 0x39424d, emissiveIntensity: 0.3 });
-  const bb = new Builder();
-  bb.sph(white, 1, 0, 0, 0, 0.15, 0.135, 0.36, 12); bb.sph(mantle, 1, 0, 0.035, -0.06, 0.14, 0.115, 0.30, 12);   // body + grey back
-  bb.sph(white, 1, 0, 0.045, 0.30, 0.095, 0.09, 0.14, 10); bb.sph(white, 0.092, 0, 0.075, 0.40, 1, 1, 1, 10);       // neck + head
-  bb.add(new THREE.MeshStandardMaterial({ color: 0xe0a020, roughness: 0.6 }), new THREE.ConeGeometry(0.03, 0.15, 6).rotateX(Math.PI / 2), 0, 0.06, 0.54);
-  for (const s of [-1, 1]) bb.sph(new THREE.MeshStandardMaterial({ color: 0x101214, roughness: 0.3 }), 0.014, s * 0.065, 0.1, 0.45, 1, 1, 1, 6);
-  { // tail fan
-    const g = new THREE.BufferGeometry(), v = [0, 0.02, -0.26]; for (let i = 0; i <= 6; i++) { const a = (i / 6 - 0.5) * 1.1; v.push(Math.sin(a) * 0.3, 0.0, -0.3 - Math.cos(a) * 0.27); }
-    const ix = []; for (let i = 1; i <= 6; i++) ix.push(0, i + 1, i, 0, i, i + 1);
-    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix); g.computeVertexNormals(); bb.add(white, g);
+  const plum = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, emissive: 0x4a5866, emissiveIntensity: 0.16 });
+  const G = [0.37, 0.42, 0.51], Gd = [0.27, 0.31, 0.40], W = [0.93, 0.95, 0.97], K = [0.04, 0.04, 0.055], U = [0.80, 0.83, 0.88];
+  const tint = (g, f) => { const p = g.attributes.position, col = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const k = f(p.getX(i), p.getY(i), p.getZ(i)); col.set(k, i * 3); } g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g; };
+  const mix3 = (a, b2, t) => [lerp(a[0], b2[0], t), lerp(a[1], b2[1], t), lerp(a[2], b2[2], t)];
+  const bb = new Builder(), feathered = [];   // feathered parts carry vertex colours, so they skip the Builder's merge
+  { // one smooth spindle from tail to crown (beak towards +z): white, with the grey mantle across the back
+    const prof = [[0, -0.44], [0.035, -0.40], [0.075, -0.30], [0.112, -0.15], [0.132, 0.0], [0.128, 0.12], [0.104, 0.22], [0.08, 0.30], [0.078, 0.36], [0.07, 0.42], [0.046, 0.47], [0, 0.495]].map(([r2, y]) => new THREE.Vector2(r2, y));
+    const g = new THREE.LatheGeometry(prof, 16).rotateX(Math.PI / 2), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const z = p.getZ(i); p.setY(i, p.getY(i) * 0.9 + 0.035 * smooth(0.16, 0.42, z) + 0.012 * smooth(-0.2, -0.44, z)); }
+    g.computeVertexNormals();
+    feathered.push(new THREE.Mesh(tint(g, (x, y, z) => mix3(W, G, smooth(0.035, 0.085, y) * smooth(-0.34, -0.22, z) * smooth(0.20, 0.08, z))), plum));
   }
-  const tmpG = new THREE.Group(); const bodyMeshes = bb.build(tmpG);
-  // cambered wing panels: rows of (leading, crown, trailing) points from root to tip, both faces
-  const wing = (rows) => {
-    const v = [], c = [], ix = [];
-    rows.forEach(([x, lead, trail, col, y = 0]) => { v.push(x, y, lead, x, y + 0.035 * (lead - trail) / 0.3, lead - (lead - trail) * 0.3, x, y - 0.012, trail); c.push(...col, ...col, ...(col[3] || col).slice(0, 3)); });
-    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < 2; j++) { const a = i * 3 + j, b2 = a + 3; ix.push(a, b2, a + 1, a + 1, b2, b2 + 1); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c.filter(n => typeof n === 'number'), 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
+  bb.add(new THREE.MeshStandardMaterial({ color: 0xe2a11c, roughness: 0.55 }), new THREE.ConeGeometry(0.027, 0.15, 8).rotateX(Math.PI / 2 + 0.12), 0, 0.022, 0.545);
+  for (const s of [-1, 1]) bb.sph(new THREE.MeshStandardMaterial({ color: 0x101214, roughness: 0.3 }), 0.012, s * 0.054, 0.062, 0.435, 1, 1, 1, 6);
+  { // tail fan, scalloped
+    const g = new THREE.BufferGeometry(), v = [0, 0.012, -0.30], N = 12, ix = [];
+    for (let i = 0; i <= N; i++) { const a = (i / N - 0.5) * 0.95, R = 0.31 - (i % 2) * 0.022; v.push(Math.sin(a) * R, 0.004, -0.33 - Math.cos(a) * R); }
+    for (let i = 1; i <= N; i++) ix.push(0, i + 1, i);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix); g.computeVertexNormals(); feathered.push(new THREE.Mesh(tint(g, () => W), plum));
+  }
+  const tmpG = new THREE.Group(); const bodyMeshes = [...bb.build(tmpG), ...feathered];
+  // wings: thin cambered sections (leading edge, two points over the top, trailing edge, two underneath) lofted from root to tip
+  const wing = rows => {
+    const v = [], col = [], ix = [], N = 6;
+    rows.forEach(([x, lead, trail, cols, y = 0]) => {
+      const ch = lead - trail, th = 0.075 * ch;
+      v.push(x, y, lead, x, y + th, lead - ch * 0.3, x, y + th * 0.5, lead - ch * 0.7, x, y, trail, x, y - th * 0.3, lead - ch * 0.3, x, y - th * 0.1, lead - ch * 0.7);
+      col.push(...cols[0], ...cols[1], ...cols[2], ...cols[3], ...U, ...U);
+    });
+    for (let i = 0; i < rows.length - 1; i++) { const a = i * N, b2 = a + N; for (const [p, q] of [[0, 1], [1, 2], [2, 3], [3, 5], [5, 4], [4, 0]]) ix.push(a + p, b2 + p, a + q, a + q, b2 + p, b2 + q); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
   };
-  const grey = [0.33, 0.37, 0.46], pale = [0.58, 0.62, 0.70], blk = [0.035, 0.035, 0.05], wtip = [0.9, 0.92, 0.95];
-  const inner = wing([[0, 0.19, -0.24, pale], [0.25, 0.21, -0.24, grey], [0.5, 0.19, -0.2, grey]]);
-  const outer = wing([[0, 0.19, -0.2, grey], [0.25, 0.15, -0.2, grey], [0.5, 0.07, -0.21, blk], [0.68, -0.04, -0.22, blk], [0.75, -0.14, -0.2, wtip]]);
+  const top = [G, G, Gd, W], ARM = 0.46;
+  const inner = wing([[0, 0.16, -0.17, [W, G, Gd, W]], [0.12, 0.19, -0.16, top], [0.3, 0.215, -0.12, top], [ARM, 0.225, -0.085, top]]);
+  const outer = wing([[0, 0.225, -0.085, top], [0.18, 0.18, -0.115, top, -0.004], [0.36, 0.085, -0.18, [G, Gd, K, K], -0.012], [0.5, -0.02, -0.235, [K, K, K, K], -0.022], [0.6, -0.125, -0.275, [K, K, W, W], -0.032], [0.665, -0.235, -0.295, [W, W, W, W], -0.04]]);
+  const wingMat = plum;
   const gulls = [];
   for (let i = 0; i < n; i++) {
     const g = new THREE.Group(); bodyMeshes.forEach(m => g.add(new THREE.Mesh(m.geometry, m.material)));
     const wings = [];
     for (const s of [-1, 1]) {
-      const sh = new THREE.Group(); sh.position.set(s * 0.1, 0.07, 0.06); sh.scale.x = s;
-      const wi = new THREE.Mesh(inner, wingMat), el = new THREE.Group(); el.position.x = 0.5; el.add(new THREE.Mesh(outer, wingMat));
+      const sh = new THREE.Group(); sh.position.set(s * 0.085, 0.075, 0.05); sh.scale.x = s;
+      const wi = new THREE.Mesh(inner, wingMat), el = new THREE.Group(); el.position.x = ARM; el.add(new THREE.Mesh(outer, wingMat));
       sh.add(wi, el); g.add(sh); wings.push([sh, el, s]);
     }
-    g.scale.setScalar(2.5);
+    g.scale.setScalar(2.1);
     const ride = i === 0;
     gulls.push({
       g, wings, cx: ride ? 6 : (r() - 0.5) * 50, cz: ride ? 8 : (r() - 0.5) * 50, rx: ride ? 95 : 16 + r() * 45, rz: ride ? 62 : 14 + r() * 40,
@@ -278,7 +297,7 @@ export function makeGulls(n = 9) {
         u.g.rotation.order = 'YXZ'; u.g.rotation.y = Math.atan2(fwd.x, fwd.z); u.g.rotation.x = -Math.asin(fwd.y) * 0.6; u.g.rotation.z = -sg * (u === gulls[0] ? 0.08 : 0.3);
         // glide, with bursts of flapping
         const burst = smooth(0.15, 0.5, Math.sin(t * 0.37 + u.ph * 3)) , f = Math.sin(t * 7.5 + u.ph);
-        const up = 0.2 + f * (0.1 + 0.5 * burst), tip = -0.48 - f * (0.08 + 0.3 * burst);
+        const up = 0.16 + f * (0.08 + 0.5 * burst), tip = -0.50 - f * (0.06 + 0.3 * burst);
         for (const [sh, el, s] of u.wings) { sh.rotation.z = s * up; el.rotation.z = tip; }
       }
     },

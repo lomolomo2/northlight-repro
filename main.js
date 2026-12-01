@@ -118,7 +118,7 @@ const SHOTS = [
   [7, (u, o) => { o.pos.copy(fromCabin(8.6 - 1.6 * u, 0.9, 12.5 - u)); o.look.copy(fromCabin(0.6, 2.9, 1)); }],                                                           // up at the cabin from the ice
   [16, (u, o) => { const s = boat.st; side.set(-s.dir.z, 0, s.dir.x); o.pos.copy(s.pos).addScaledVector(side, -13 + 5 * u).addScaledVector(s.dir, 9 - 15 * u); o.pos.y = 3.6 + 1.4 * u; o.look.copy(s.pos).addScaledVector(s.dir, 1.5); o.look.y += 2.2; }], // alongside the boat
   [7, (u, o) => { const d = -44 + 40 * u; o.pos.set(ARCH.x + ARCH.nx * d, 8.2, ARCH.z + ARCH.nz * d); o.look.set(ARCH.x + ARCH.nx * (d + 30), 8.6, ARCH.z + ARCH.nz * (d + 30)); }], // through the arch
-  [12, (u, o) => { const g = gulls.gulls[0]; fwd.set(g.dir.x, 0, g.dir.z).normalize(); o.pos.copy(g.pos).addScaledVector(fwd, -5.5); o.pos.y += 2.2; o.look.copy(g.pos).addScaledVector(fwd, 7); o.look.y -= 1.6; }], // behind a gull
+  [12, (u, o) => { const g = gulls.gulls[0]; fwd.set(g.dir.x, 0, g.dir.z).normalize(); o.pos.copy(g.pos).addScaledVector(fwd, -6.2); o.pos.y += 2.5; o.look.copy(g.pos).addScaledVector(fwd, 7); o.look.y -= 1.6; }], // behind a gull
   [12, (u, o) => { const a = 0.6 + 0.35 * u; o.pos.set(Math.sin(a) * 5, 64 - 6 * u, Math.cos(a) * 5 + 1); o.look.set(0, 0, 0); }],                                         // straight down
 ];
 const CINE_LEN = SHOTS.reduce((s, x) => s + x[0], 0) + CINE_HOME;
@@ -232,7 +232,7 @@ function updateCamera(t, dt) {
       target = V3(CABIN.x + 1 + Math.sin(tourT * 0.05) * 3, 3.2, CABIN.z + 1);
     } else if (mode === 'gull') {
       const g = gulls.gulls[0]; fwd.set(g.dir.x, 0, g.dir.z).normalize();
-      tmpPose.pos.copy(g.pos).addScaledVector(fwd, -3.9).add(V3(0, 1.9, 0));
+      tmpPose.pos.copy(g.pos).addScaledVector(fwd, -5.4).add(V3(0, 2.3, 0));
       if (!camFollow.init) { camFollow.gull.copy(tmpPose.pos); camFollow.init = true; }
       camFollow.gull.lerp(tmpPose.pos, 1 - Math.exp(-dt * 6)); P.copy(camFollow.gull);
       target = g.pos.clone().addScaledVector(fwd, 6).add(V3(0, -1.5, 0));
