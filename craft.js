@@ -1,0 +1,284 @@
+// Northlight — icebergs, drifting ice, the boat, gulls and buoys.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Builder, snowCap, textTexture, fbm, vnoise, smooth, lerp, rng } from './util.js';
+import { waveHeight, floeRadius } from './sky.js';
+
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// ---------- icebergs ----------
+function colorize(geo, seed) {
+  const g = geo.index ? geo.toNonIndexed() : geo; g.computeVertexNormals();
+  const p = g.attributes.position, n = g.attributes.normal, c = new Float32Array(p.count * 3), r = rng(seed);
+  for (let i = 0; i < p.count; i += 3) {
+    const ny = n.getY(i), y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3, x = p.getX(i), z = p.getZ(i);
+    const k = r(), snow = ny > 0.5 + (vnoise(x * 0.3, z * 0.3) - 0.5) * 0.45 && y > 0.8;
+    let cr, cg, cb;
+    if (snow) { const s = 0.82 + k * 0.18; cr = 0.78 * s; cg = 0.88 * s; cb = 1.0 * s; }
+    else { const s = 0.5 + k * 0.75, d = smooth(0, 6, y) * (0.6 + 0.4 * ny); cr = lerp(0.04, 0.22, d) * s; cg = lerp(0.24, 0.46, d) * s; cb = lerp(0.36, 0.66, d) * s; }
+    for (let j = 0; j < 3; j++) { c[(i + j) * 3] = cr; c[(i + j) * 3 + 1] = cg; c[(i + j) * 3 + 2] = cb; }
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  g.deleteAttribute('uv');
+  return g;
+}
+function heightBerg(size, N, hf, seed) {
+  const g = new THREE.PlaneGeometry(size * 2, size * 2, N, N).rotateX(-Math.PI / 2), p = g.attributes.position, r = rng(seed), cell = size * 2 / N;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) + (r() - 0.5) * cell * 0.7, z = p.getZ(i) + (r() - 0.5) * cell * 0.7;
+    p.setXYZ(i, x, hf(x, z), z);
+  }
+  return colorize(g, seed);
+}
+function jagged(peaks, size, seed) {
+  return heightBerg(size, 46, (x, z) => {
+    let h = -4;
+    const wx = x + (fbm(x * 0.09 + seed, z * 0.09, 3) - 0.5) * 9, wz = z + (fbm(x * 0.09, z * 0.09 + seed, 3) - 0.5) * 9;
+    const ridge = 1 - Math.abs(vnoise(x * 0.17 + seed, z * 0.17) * 2 - 1), fine = 1 - Math.abs(vnoise(x * 0.5, z * 0.5 + seed) * 2 - 1);
+    for (const [px, pz, ph, pw] of peaks) {
+      const d = Math.hypot(wx - px, wz - pz) / pw;
+      h = Math.max(h, ph * Math.pow(Math.max(0, 1 - d), 1.25) * (0.55 + 0.5 * ridge + 0.16 * fine) + (d < 1.25 ? 1.6 * (1.25 - d) * fine : 0) - (d > 1.2 ? 4 : 0));
+    }
+    return h;
+  }, seed);
+}
+function tabular(a, bz, H, seed) {
+  return heightBerg(Math.max(a, bz) * 1.15, 48, (x, z) => {
+    const e = Math.pow(Math.abs(x / a), 4) + Math.pow(Math.abs(z / bz), 4) + (fbm(x * 0.07 + seed, z * 0.07, 3) - 0.5) * 0.9;
+    const k = smooth(1.05, 0.72, e);
+    const st = Math.floor(k * 4 + vnoise(x * 0.2, z * 0.2) * 0.8) / 4;
+    return -4 + (H + 4) * lerp(k, Math.min(1, st), 0.55) + k * (fbm(x * 0.12, z * 0.12 + seed, 3) - 0.4) * 3.6 + (k > 0.2 && k < 0.97 ? (vnoise(x * 0.6, z * 0.6) - 0.5) * 2.4 : 0);
+  }, seed);
+}
+function arch(R, tube, seed) {
+  const pts = []; for (let i = 0; i <= 10; i++) { const a = Math.PI * (i / 10) * 1.06 - 0.09; pts.push(V3(Math.cos(a) * R, Math.sin(a) * R * 1.12 - 1.5, (vnoise(i * 0.7, seed) - 0.5) * 4)); }
+  const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 22, tube, 7, false), p = g.attributes.position, r = rng(seed);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + (fbm(x * 0.25 + seed, y * 0.25 + z * 0.2, 3) - 0.45) * 0.9;
+    const cx = x * 0, t = Math.atan2(y + 1.5, x), bx = Math.cos(t) * R, by = Math.sin(t) * R * 1.12 - 1.5, fat = 1 + 0.9 * Math.pow(Math.abs(Math.cos(t)), 3);
+    p.setXYZ(i, bx + (x - bx) * k * fat, by + (y - by) * k * (1 + 0.2 * fat), z * k * fat);
+  }
+  return colorize(g, seed);
+}
+export function makeIcebergs() {
+  const parts = [], put = (g, x, z, ry = 0, s = 1) => { g.rotateY(ry); g.scale(s, s, s); g.translate(x, 0, z); parts.push(g); };
+  put(jagged([[0, 0, 27, 15], [11, 3, 17, 10], [-10, 5, 9, 9], [4, -9, 12, 9]], 26, 3), -42, -78, 0.2);
+  put(jagged([[0, 0, 34, 16], [12, -2, 26, 11], [-11, 3, 15, 12], [3, 10, 10, 10]], 28, 7), 12, -168, -0.3);
+  put(tabular(34, 15, 13, 5), 84, -122, 0.12);
+  put(jagged([[-5, 0, 11, 7], [5, 1, 14, 7.5]], 15, 11), -72, -22, 0.3);
+  put(jagged([[0, 0, 22, 14], [9, 6, 12, 9]], 22, 13), 150, -30, 1.0);
+  put(arch(17, 4.2, 4), -125, 48, 1.15);
+  put(jagged([[0, 0, 8, 9], [20, 2, 7, 8], [-19, -2, 9, 9]], 30, 17), -125, 48, 1.15 + Math.PI / 2 * 0 , 1);
+  put(jagged([[0, 0, 24, 15], [-12, 5, 14, 10]], 24, 19), 70, 150, 2.0);
+  put(tabular(26, 13, 9, 9), -70, 170, 0.7);
+  put(jagged([[0, 0, 30, 17], [14, 4, 16, 11]], 28, 23), -210, -120, 0.5);
+  put(jagged([[0, 0, 20, 12], [-9, -5, 13, 9]], 20, 29), 190, 110, 0.5);
+  put(tabular(40, 18, 14, 31), 230, -210, -0.4);
+  const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.55, metalness: 0.05, emissive: 0x0b3350, emissiveIntensity: 0.3 }));
+  return mesh;
+}
+
+// ---------- drifting ice ----------
+export function makeIceBits(count = 150) {
+  const r = rng(77), sh = new THREE.Shape(), n = 7;
+  for (let i = 0; i < n; i++) { const a = i / n * 6.283, q = 0.75 + r() * 0.5; i ? sh.lineTo(Math.cos(a) * q, Math.sin(a) * q) : sh.moveTo(q, 0); }
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.5, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 1 }).rotateX(-Math.PI / 2).translate(0, -0.36, 0);
+  const p = g.attributes.position, c = [];
+  for (let i = 0; i < p.count; i++) { const t = smooth(-0.1, 0.2, p.getY(i)); c.push(lerp(0.18, 0.84, t), lerp(0.62, 0.92, t), lerp(0.72, 1.0, t)); }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  const mesh = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, emissive: 0x18404c, emissiveIntensity: 0.35 }), count);
+  const items = [];
+  for (let i = 0; i < count; i++) {
+    const near = i < count * 0.5, a = r() * 6.283, d = near ? 27 + r() * r() * 60 : 60 + r() * 330;
+    items.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s: (0.45 + r() * r() * (near ? 1.5 : 4.5)), sx: 0.8 + r() * 0.6, ry: r() * 6.283, w: (r() - 0.5) * 0.05 });
+  }
+  const o = new THREE.Object3D();
+  mesh.frustumCulled = false;
+  return {
+    mesh, update(t, dt, wx) {
+      const dx = dt * (0.12 + wx.wind * 0.5), dz = dt * 0.05;
+      for (let i = 0; i < count; i++) {
+        const it = items[i]; it.x += dx; it.z += dz;
+        if (it.x > 400) it.x -= 800; if (it.z > 400) it.z -= 800;
+        // slide around the floe instead of through it
+        const d = Math.hypot(it.x, it.z), lim = floeRadius(Math.atan2(it.z, it.x)) + 2.5 + it.s;
+        if (d < lim) { it.x *= lim / d; it.z *= lim / d; }
+        const h = waveHeight(it.x, it.z), hx = waveHeight(it.x + 1, it.z) - h, hz = waveHeight(it.x, it.z + 1) - h;
+        o.position.set(it.x, h, it.z); o.rotation.set(hz * 0.8, it.ry + t * it.w, -hx * 0.8); o.scale.set(it.s * it.sx, 0.4 + it.s * 0.12, it.s);
+        o.updateMatrix(); mesh.setMatrixAt(i, o.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+// ---------- fishing boat ----------
+export function makeBoat(addHalo) {
+  const root = new THREE.Group(), std = o => new THREE.MeshStandardMaterial(o);
+  const half = t => 2.15 * Math.min(1, 0.80 + 0.5 * t) * Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, (t - 0.42) / 0.58), 2.3)));
+  const sheer = t => 1.25 + 1.0 * t * t * t + 0.18 * (1 - t) * (1 - t), keel = t => -0.85 + 1.2 * Math.pow(t, 6);
+  const NS = 26, LEN = 14, pos = [], col = [], navy = [0.03, 0.06, 0.12], red = [0.55, 0.07, 0.05], white = [0.82, 0.85, 0.88];
+  const ring = t => {
+    const b = Math.max(half(t), 0.02), s = sheer(t), k = keel(t), z = (t - 0.5) * LEN;
+    const pr = [[0, k, navy], [0.62, k + 0.3, navy], [0.9, 0.22, navy], [0.9, 0.22, red], [0.94, 0.48, red], [0.94, 0.48, white], [1.0, s, white], [0.96, s, white], [0.93, s - 0.38, white]];
+    return pr.map(([f, y, c]) => ({ x: f * b, y: Math.max(y, k), z, c }));
+  };
+  const quad = (a, b2, c, d, flip) => { const L = flip ? [a, c, b2, b2, c, d] : [a, b2, c, b2, d, c]; for (const v of L) { pos.push(v.x, v.y, v.z); col.push(...v.c); } };
+  for (let i = 0; i < NS; i++) {
+    const A = ring(i / NS), B = ring((i + 1) / NS);
+    for (let j = 0; j < A.length - 1; j++) for (const s of [1, -1]) {
+      const m = v => ({ x: v.x * s, y: v.y, z: v.z, c: v.c });
+      quad(m(A[j]), m(A[j + 1]), m(B[j]), m(B[j + 1]), s > 0);
+    }
+  }
+  { const A = ring(0); for (let j = 0; j < 6; j++) { const m = v => ({ x: -v.x, y: v.y, z: v.z, c: v.c }); quad(m(A[j]), m(A[j + 1]), A[j], A[j + 1], true); } }
+  const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); hg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); hg.computeVertexNormals();
+  const hull = new THREE.Mesh(hg, std({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide })); root.add(hull);
+  // deck
+  const dsh = new THREE.Shape(); for (let i = 0; i <= NS; i++) { const t = i / NS; dsh[i ? 'lineTo' : 'moveTo'](half(t) * 0.93, (t - 0.5) * LEN); } for (let i = NS; i >= 0; i--) { const t = i / NS; dsh.lineTo(-half(t) * 0.93, (t - 0.5) * LEN); }
+  const M = {
+    deck: std({ color: 0xb9c3c9, roughness: 0.9 }), white: std({ color: 0xdfe4e8, roughness: 0.55 }), red: std({ color: 0x9a1f18, roughness: 0.6 }), yellow: std({ color: 0xd9a21e, roughness: 0.55 }),
+    black: std({ color: 0x0b0d10, roughness: 0.7 }), orange: std({ color: 0xe2571d, roughness: 0.6 }), wood: std({ color: 0x6c4226, roughness: 0.8 }), metal: std({ color: 0x9aa4ab, roughness: 0.4, metalness: 0.7 }),
+    win: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.7, 0.6) }), lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.2, 2) }), green: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 3, 0.9) }),
+    snow: std({ color: 0xdbe6f7, roughness: 0.95 }),
+  };
+  const b = new Builder();
+  b.add(M.deck, new THREE.ShapeGeometry(dsh).rotateX(Math.PI / 2), 0, 0.92, 0);
+  // wheelhouse
+  b.box(M.white, 2.3, 2.1, 2.7, 0, 2.0, 1.4); b.box(M.red, 2.7, 0.14, 3.1, 0, 3.12, 1.4); b.add(M.snow, snowCap(2.5, 0.16, 2.9, 3, 4, 4), 0, 3.25, 1.4);
+  for (const s of [-1, 1]) { b.box(M.win, 0.04, 0.55, 0.5, s * 1.16, 2.45, 2.1); b.box(M.win, 0.04, 0.55, 0.5, s * 1.16, 2.45, 1.4); b.box(M.wood, 0.05, 1.5, 0.6, s * 1.16, 1.75, 0.5); }
+  b.box(M.win, 1.7, 0.55, 0.04, 0, 2.45, 2.76); b.box(M.win, 0.5, 0.5, 0.04, -0.6, 2.4, 0.04);
+  b.add(M.orange, new THREE.TorusGeometry(0.26, 0.07, 6, 14), 1.2, 2.0, 0.45, 0, Math.PI / 2, 0);
+  b.cyl(M.white, 0.22, 0.22, 0.7, 0.5, 3.45, 0.9, 0, 0, Math.PI / 2); b.box(M.metal, 1.3, 0.06, 0.12, 0, 3.8, 1.9); b.cyl(M.metal, 0.03, 0.03, 0.6, 0, 3.5, 1.9);
+  // mast
+  b.cyl(M.yellow, 0.07, 0.09, 6.2, 0, 4.0, 3.6, 0, 0, 0, 8); b.box(M.yellow, 2.0, 0.07, 0.07, 0, 5.6, 3.6); b.sph(M.lamp, 0.09, 0, 7.15, 3.6);
+  b.rod(M.black, V3(0, 7.0, 3.6), V3(0, 1.9, 6.7), 0.012, 3); b.rod(M.black, V3(0, 7.0, 3.6), V3(0, 3.2, 1.4), 0.012, 3); b.rod(M.black, V3(0, 5.6, 3.6), V3(1.1, 3.2, 2.2), 0.01, 3);
+  b.cyl(M.metal, 0.012, 0.012, 2.6, 0.9, 4.4, 0.4); b.cyl(M.metal, 0.012, 0.012, 2.0, -0.8, 4.1, 0.6);
+  // gantry + net drum
+  for (const s of [-1, 1]) b.rod(M.yellow, V3(s * 1.65, 0.9, -5.2), V3(s * 1.35, 4.3, -5.9), 0.1, 6);
+  b.box(M.yellow, 3.0, 0.2, 0.2, 0, 4.35, -5.9); b.box(M.black, 0.5, 0.14, 0.2, 0.9, 4.2, -5.75); b.sph(M.lamp, 0.08, 0.9, 4.12, -5.7);
+  b.cyl(M.black, 0.62, 0.62, 2.2, 0, 1.6, -3.0, 0, 0, Math.PI / 2, 14); b.cyl(M.metal, 0.8, 0.8, 0.06, 1.12, 1.6, -3.0, 0, 0, Math.PI / 2, 14); b.cyl(M.metal, 0.8, 0.8, 0.06, -1.12, 1.6, -3.0, 0, 0, Math.PI / 2, 14);
+  for (let i = 0; i < 6; i++) b.sph(M.orange, 0.17, -0.85 + i * 0.34, 2.28, -2.9, 1, 1, 1, 8);
+  b.add(M.snow, snowCap(1.8, 0.12, 0.7, 6, 4, 3), 0, 2.2, -3.25);
+  b.rod(M.black, V3(0.6, 4.3, -5.9), V3(0.4, 2.2, -3.2), 0.015, 3); b.rod(M.black, V3(-0.6, 4.3, -5.9), V3(-0.4, 2.2, -3.2), 0.015, 3);
+  b.box(M.wood, 0.14, 0.9, 0.5, 1.6, 1.5, -6.4); b.box(M.wood, 0.14, 0.9, 0.5, -1.6, 1.5, -6.4);
+  // bow rail, tyres, snow
+  for (let i = 0; i <= 8; i++) { const t = 0.62 + i * 0.045; for (const s of [-1, 1]) b.cyl(M.metal, 0.015, 0.015, 0.55, s * half(t) * 0.95, sheer(t) + 0.27, (t - 0.5) * LEN, 0, 0, 0, 4); }
+  for (const s of [-1, 1]) for (let i = 0; i < 8; i++) { const t0 = 0.62 + i * 0.045, t1 = t0 + 0.045; b.rod(M.metal, V3(s * half(t0) * 0.95, sheer(t0) + 0.54, (t0 - 0.5) * LEN), V3(s * half(t1) * 0.95, sheer(t1) + 0.54, (t1 - 0.5) * LEN), 0.015, 4); }
+  for (const s of [-1, 1]) for (const t of [0.18, 0.34, 0.5]) b.add(M.black, new THREE.TorusGeometry(0.27, 0.11, 6, 12), s * (half(t) + 0.1), 0.75, (t - 0.5) * LEN, 0, Math.PI / 2, 0);
+  b.add(M.snow, snowCap(2.2, 0.12, 2.6, 2, 4, 4), 0, 0.98, 4.5); b.add(M.snow, snowCap(1.2, 0.1, 1.6, 5, 3, 3), -0.6, 0.97, -1.2);
+  b.box(M.green, 0.1, 0.12, 0.12, 1.2, 3.3, 2.6);
+  // name boards
+  const nameTex = textTexture((g, w, h) => {
+    g.fillStyle = '#10161f'; g.fillRect(0, 0, w, h); g.strokeStyle = '#e9edf2'; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16);
+    g.fillStyle = '#f1f3f5'; g.font = '700 58px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('NORDLYS · TR-47', w / 2, h / 2 + 4);
+  }, 640, 128);
+  const nameMat = new THREE.MeshStandardMaterial({ map: nameTex, roughness: 0.6, emissive: 0xffffff, emissiveMap: nameTex, emissiveIntensity: 0.25 });
+  const stern = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.46), nameMat); stern.position.set(0, 0.95, -LEN / 2 - 0.02); stern.rotation.y = Math.PI; root.add(stern);
+  for (const s of [-1, 1]) {
+    const t = 0.80, dz = 0.02 * LEN, ang = Math.atan2(half(t + 0.02) - half(t - 0.02), 2 * dz);
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.4), nameMat); pl.position.set(s * (half(t) + 0.03) * 0.985, 1.25, (t - 0.5) * LEN); pl.rotation.y = s * (Math.PI / 2 - ang * 1); root.add(pl);
+  }
+  b.build(root).forEach(m => { m.castShadow = false; m.receiveShadow = false; });
+  const light = new THREE.PointLight(0xffc27a, 60, 40, 1.8); light.position.set(0.9, 4.0, -5.4); root.add(light);
+  const hl = [addHalo(V3(), [1.0, 0.85, 0.55], 3.4, 0.05), addHalo(V3(), [1.0, 0.8, 0.5], 4.2, 0.05), addHalo(V3(), [0.2, 1.0, 0.5], 1.6, 0)];
+  const lp = [V3(0, 7.15, 3.6), V3(0.9, 4.1, -5.7), V3(1.2, 3.3, 2.6)];
+  const st = { a: -0.55, pos: V3(), dir: V3(0, 0, 1), lightPos: V3(), mastPos: V3() };
+  const RX = 64, RZ = 50;
+  return {
+    root, st, update(t, dt, wx) {
+      st.a -= dt * 0.05;
+      const x = Math.cos(st.a) * RX + 2, z = Math.sin(st.a) * RZ - 2, tx = Math.sin(st.a) * RX, tz = -Math.cos(st.a) * RZ, tl = Math.hypot(tx, tz);
+      st.dir.set(tx / tl, 0, tz / tl);
+      const h = waveHeight(x, z), hf = waveHeight(x + st.dir.x * 5, z + st.dir.z * 5), hb = waveHeight(x - st.dir.x * 5, z - st.dir.z * 5);
+      const hl2 = waveHeight(x - st.dir.z * 2, z + st.dir.x * 2), hr = waveHeight(x + st.dir.z * 2, z - st.dir.x * 2);
+      root.position.set(x, (h + hf + hb) / 3 + 0.05, z); st.pos.copy(root.position);
+      root.rotation.set(0, 0, 0); root.rotation.order = 'YXZ';
+      root.rotation.y = Math.atan2(st.dir.x, st.dir.z); root.rotation.x = -Math.atan2(hf - hb, 10) * 0.8; root.rotation.z = Math.atan2(hr - hl2, 4) * 0.7 + Math.sin(t * 0.9) * 0.02;
+      root.updateMatrixWorld();
+      lp.forEach((p, i) => hl[i].p.copy(p).applyMatrix4(root.matrixWorld));
+      st.lightPos.copy(hl[1].p); st.mastPos.copy(hl[0].p);
+    },
+  };
+}
+
+// ---------- gulls ----------
+export function makeGulls(n = 9) {
+  const group = new THREE.Group(), r = rng(31);
+  const white = new THREE.MeshStandardMaterial({ color: 0xe8ecef, roughness: 0.8, emissive: 0x556677, emissiveIntensity: 0.35 });
+  const wingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, emissive: 0x445566, emissiveIntensity: 0.3 });
+  const bb = new Builder();
+  bb.sph(white, 1, 0, 0, 0, 0.11, 0.1, 0.33, 10); bb.sph(white, 0.085, 0, 0.05, 0.32, 1, 1, 1, 8);
+  bb.add(new THREE.MeshStandardMaterial({ color: 0xe0a020 }), new THREE.ConeGeometry(0.025, 0.12, 5).rotateX(Math.PI / 2), 0, 0.04, 0.44);
+  bb.add(white, new THREE.ConeGeometry(0.1, 0.3, 4).rotateX(-Math.PI / 2), 0, 0, -0.4, 0, 0, 0, 1, 0.25, 1);
+  const tmpG = new THREE.Group(); const bodyMeshes = bb.build(tmpG);
+  const wing = (x0, x1, c0, c1, tip) => {
+    const g = new THREE.BufferGeometry();
+    const v = [x0, 0, 0.14, x1, 0, tip ? 0.0 : 0.12, x1, 0, tip ? -0.06 : -0.12, x0, 0, 0.14, x1, 0, tip ? -0.06 : -0.12, x0, 0, -0.16];
+    const c = []; for (let i = 0; i < 6; i++) { const far = v[i * 3] === x1; c.push(...(far ? c1 : c0)); }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g;
+  };
+  const grey = [0.62, 0.66, 0.70], wh = [0.9, 0.92, 0.94], blk = [0.08, 0.08, 0.1];
+  const inner = wing(0, 0.48, wh, grey, false), outer = wing(0, 0.52, grey, blk, true);
+  const gulls = [];
+  for (let i = 0; i < n; i++) {
+    const g = new THREE.Group(); bodyMeshes.forEach(m => g.add(new THREE.Mesh(m.geometry, m.material)));
+    const wings = [];
+    for (const s of [-1, 1]) {
+      const sh = new THREE.Group(); sh.position.set(s * 0.08, 0.04, 0.05); sh.scale.x = s;
+      const wi = new THREE.Mesh(inner, wingMat), el = new THREE.Group(); el.position.x = 0.48; el.add(new THREE.Mesh(outer, wingMat));
+      sh.add(wi, el); g.add(sh); wings.push([sh, el, s]);
+    }
+    g.scale.setScalar(1.7);
+    const ride = i === 0;
+    gulls.push({
+      g, wings, cx: ride ? 6 : (r() - 0.5) * 50, cz: ride ? 8 : (r() - 0.5) * 50, rx: ride ? 95 : 16 + r() * 45, rz: ride ? 62 : 14 + r() * 40,
+      h: ride ? 15 : 7 + r() * 16, sp: (ride ? 0.085 : 0.12 + r() * 0.12) * (r() > 0.5 || ride ? 1 : -1), a: ride ? 1.9 : r() * 6.283, ph: r() * 10, pos: V3(), dir: V3(0, 0, 1),
+    });
+    group.add(g);
+  }
+  const fwd = V3();
+  return {
+    group, gulls, update(t, dt, wx) {
+      for (const u of gulls) {
+        u.a += dt * u.sp * (1 + wx.wind * 0.3);
+        const x = u.cx + Math.cos(u.a) * u.rx, z = u.cz + Math.sin(u.a) * u.rz, y = u.h + Math.sin(u.a * 2 + u.ph) * 2.5 + Math.sin(t * 0.7 + u.ph) * 0.5;
+        const sg = Math.sign(u.sp); fwd.set(-Math.sin(u.a) * u.rx * sg, Math.cos(u.a * 2 + u.ph) * 0.9 * sg, Math.cos(u.a) * u.rz * sg).normalize();
+        u.pos.set(x, y, z); u.dir.copy(fwd); u.g.position.copy(u.pos);
+        u.g.rotation.order = 'YXZ'; u.g.rotation.y = Math.atan2(fwd.x, fwd.z); u.g.rotation.x = -Math.asin(fwd.y) * 0.6; u.g.rotation.z = -sg * 0.3;
+        // glide, with bursts of flapping
+        const burst = smooth(0.15, 0.5, Math.sin(t * 0.37 + u.ph * 3)) , f = Math.sin(t * 7.5 + u.ph);
+        const up = 0.12 + f * (0.12 + 0.5 * burst), tip = -0.15 - f * (0.1 + 0.35 * burst) + 0.1;
+        for (const [sh, el, s] of u.wings) { sh.rotation.z = s * up; el.rotation.z = tip; }
+      }
+    },
+  };
+}
+
+// ---------- buoys ----------
+export function makeBuoys(addHalo) {
+  const group = new THREE.Group(), std = o => new THREE.MeshStandardMaterial(o), list = [];
+  const defs = [{ x: -34, z: 8, c: 0xb3201a, lc: [1.0, 0.12, 0.08], blink: true }, { x: 0, z: 39, c: 0x16372c, lc: [0.3, 1.0, 0.6], blink: false }];
+  for (const d of defs) {
+    const b = new Builder(), g = new THREE.Group(), body = std({ color: d.c, roughness: 0.5 }), dark = std({ color: 0x14181b, roughness: 0.6, metalness: 0.4 }), snow = std({ color: 0xdbe6f7, roughness: 0.95 });
+    b.cyl(body, 1.0, 0.8, 0.9, 0, 0.25, 0, 0, 0, 0, 14); b.add(snow, snowCap(1.7, 0.16, 1.7, 3, 4, 4), 0, 0.75, 0);
+    for (let i = 0; i < 4; i++) { const a = i * 1.5708 + 0.4; b.rod(dark, V3(Math.cos(a) * 0.6, 0.7, Math.sin(a) * 0.6), V3(Math.cos(a) * 0.22, 2.9, Math.sin(a) * 0.22), 0.035, 4); }
+    b.cyl(dark, 0.42, 0.42, 0.04, 0, 1.7, 0); b.cyl(body, 0.26, 0.3, 0.3, 0, 2.95, 0); b.box(body, 0.6, 0.7, 0.04, 0, 2.2, 0); b.box(body, 0.04, 0.7, 0.6, 0, 2.2, 0);
+    const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(d.lc[0] * 4, d.lc[1] * 4, d.lc[2] * 4) });
+    b.sph(lampMat, 0.11, 0, 3.22, 0); b.build(g).forEach(m => { m.castShadow = false; });
+    group.add(g); list.push({ g, d, halo: addHalo(V3(), d.lc, d.blink ? 2.6 : 1.4, 0), lampMat, lp: V3() });
+  }
+  const light = new THREE.PointLight(0xff2a1a, 0, 30, 1.8); group.add(light);
+  return {
+    group, list, update(t) {
+      list.forEach((u, i) => {
+        const { x, z } = u.d, h = waveHeight(x, z), hx = waveHeight(x + 1.5, z) - h, hz = waveHeight(x, z + 1.5) - h;
+        u.g.position.set(x, h - 0.05, z); u.g.rotation.set(hz * 0.5 + Math.sin(t * 1.1 + i) * 0.05, 0, -hx * 0.5 + Math.cos(t * 0.9 + i) * 0.05);
+        u.g.updateMatrixWorld(); u.lp.set(0, 3.22, 0).applyMatrix4(u.g.matrixWorld); u.halo.p.copy(u.lp);
+        const on = u.d.blink ? smooth(0.0, 0.25, Math.sin(t * 2.1)) : 0.7;
+        u.halo.a = on; u.lampMat.color.setRGB(u.d.lc[0] * 4 * on + 0.1, u.d.lc[1] * 4 * on, u.d.lc[2] * 4 * on);
+        if (u.d.blink) { light.position.copy(u.lp); light.intensity = 40 * on; u.on = on; }
+      });
+    },
+  };
+}

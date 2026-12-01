@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Northlight — The Thawhouse</title>
+<meta name="description" content="A cabin on a drifting Arctic ice floe under the northern lights. An interactive 3D scene.">
+<meta name="theme-color" content="#04121a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2304121a'/%3E%3Cpath d='M16 5l2.2 8.8L27 16l-8.8 2.2L16 27l-2.2-8.8L5 16l8.8-2.2z' fill='%237df0c0'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="scene" aria-label="Northlight: a cabin on an ice floe under the aurora"></canvas>
+
+<div id="veil"><div><h1>Northlight</h1><p id="veilMsg">Lighting the stove…</p></div></div>
+
+<div id="ui">
+  <div id="mark"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M8 0l1.3 6.7L16 8l-6.7 1.3L8 16l-1.3-6.7L0 8l6.7-1.3z" fill="currentColor"/></svg>NORTHLIGHT</div>
+
+  <div class="panel" id="modePanel" hidden>
+    <h2>Camera</h2>
+    <button data-mode="free"><span>Free flight</span><kbd>F</kbd></button>
+    <button data-mode="tour"><span>Guided tour</span><kbd>T</kbd></button>
+    <button data-mode="walk"><span>Walk the ice</span><kbd>G</kbd></button>
+    <button data-mode="gull"><span>Ride a gull</span><kbd>B</kbd></button>
+    <button data-mode="boat"><span>Follow boat</span><kbd>V</kbd></button>
+    <button data-mode="home"><span>Back home</span><kbd>R</kbd></button>
+  </div>
+
+  <div class="panel" id="wxPanel" hidden>
+    <h2>Weather</h2>
+    <div class="grid">
+      <button data-wx="calm"><span>Calm</span><kbd>1</kbd></button>
+      <button data-wx="snow"><span>Light snow</span><kbd>2</kbd></button>
+      <button data-wx="storm"><span>Sea storm</span><kbd>3</kbd></button>
+      <button data-wx="blizzard"><span>Blizzard</span><kbd>4</kbd></button>
+      <button data-wx="thaw"><span>Thaw</span><kbd>5</kbd></button>
+      <button data-wx="aurora"><span>Aurora storm</span><kbd>6</kbd></button>
+    </div>
+    <label><span>Temperature <output id="tempOut"></output></span><input type="range" id="sTemp" min="-30" max="5" step="0.5"></label>
+    <label><span>Snow and wind</span><input type="range" id="sSnow" min="0" max="1" step="0.01"></label>
+    <label><span>Aurora</span><input type="range" id="sAurora" min="0" max="1.6" step="0.01"></label>
+  </div>
+
+  <div class="panel" id="helpPanel" hidden>
+    <h2>Finding your way</h2>
+    <dl>
+      <dt>Drag</dt><dd>look around</dd>
+      <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>move</dd>
+      <dt><kbd>E</kbd> <kbd>Q</kbd></dt><dd>rise and sink</dd>
+      <dt><kbd>Shift</kbd></dt><dd>faster</dd>
+      <dt>Scroll</dt><dd>forward and back</dd>
+      <dt>Double-click</dt><dd>glide to that spot</dd>
+      <dt>Touch</dt><dd>drag to look, pinch to move</dd>
+      <dt><kbd>F</kbd> <kbd>T</kbd> <kbd>G</kbd> <kbd>B</kbd> <kbd>V</kbd> <kbd>R</kbd></dt><dd>fly, tour, walk, gull, boat, home</dd>
+      <dt><kbd>1</kbd>–<kbd>6</kbd></dt><dd>weather</dd>
+      <dt><kbd>M</kbd> <kbd>H</kbd></dt><dd>sound, hide interface</dd>
+    </dl>
+    <p class="credit">A from-scratch reproduction of northlight-thawhouse.vercel.app, built by Claude.</p>
+  </div>
+
+  <div id="bar" role="toolbar" aria-label="Scene controls">
+    <button id="modeBtn" aria-haspopup="true" title="Camera mode">
+      <svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg><span id="modeLbl">Free flight</span>
+    </button>
+    <button id="wxBtn" aria-haspopup="true" title="Weather">
+      <svg viewBox="0 0 24 24"><path d="M7 15a4 4 0 0 1 .6-7.95A5 5 0 0 1 17 8.5a3.3 3.3 0 0 1 0 6.5z"/><path d="M9 18.5v.01M12 20v.01M15 18.5v.01"/></svg><span id="wxLbl">Light snow</span>
+    </button>
+    <i></i>
+    <button id="sndBtn" class="ico" title="Sound (M)" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M4 10v4h3l4 3.5v-11L7 10z"/><path class="off" d="M15 10l4 4M19 10l-4 4"/><path class="on" d="M15 9.5a3.5 3.5 0 0 1 0 5M17.5 7.5a6.5 6.5 0 0 1 0 9"/></svg>
+    </button>
+    <button id="helpBtn" class="ico" title="Controls">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M9.8 9.8a2.3 2.3 0 1 1 3.2 2.1c-.7.4-1 .9-1 1.6M12 16.3v.01"/></svg>
+    </button>
+    <button id="hideBtn" class="ico" title="Hide interface (H)">
+      <svg viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.6"/><path d="M5 19L19 5"/></svg>
+    </button>
+  </div>
+</div>
+<button id="showBtn" title="Show interface (H)" hidden aria-label="Show interface"></button>
+<noscript><p style="position:fixed;inset:0;display:grid;place-items:center;color:#cfe">Northlight needs JavaScript and WebGL.</p></noscript>
+<script type="module" src="main.js"></script>
+</body>
+</html>
